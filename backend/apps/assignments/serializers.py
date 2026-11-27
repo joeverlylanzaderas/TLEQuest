@@ -189,6 +189,7 @@ class QuestProgressDetailSerializer(QuestProgressSerializer):
     computed status. Used only on the detail endpoint, so the list stays light."""
     quest_id = serializers.IntegerField(source="quest_assignment.quest_id", read_only=True)
     quest_description = serializers.CharField(source="quest_assignment.quest.description", read_only=True)
+    quest_reference_setups = serializers.ListField(source="quest_assignment.quest.reference_setups", read_only=True)
     due_date = serializers.DateTimeField(source="quest_assignment.due_date", read_only=True)
     group_name = serializers.CharField(source="group.group_name", read_only=True)
     is_group_leader = serializers.SerializerMethodField()
@@ -197,7 +198,7 @@ class QuestProgressDetailSerializer(QuestProgressSerializer):
 
     class Meta(QuestProgressSerializer.Meta):
         fields = QuestProgressSerializer.Meta.fields + [
-            "quest_id", "quest_description", "due_date", "group_name",
+            "quest_id", "quest_description", "quest_reference_setups", "due_date", "group_name",
             "is_group_leader", "steps", "group_progress",
         ]
 

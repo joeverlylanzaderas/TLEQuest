@@ -1,6 +1,6 @@
 # backend/apps/quests/serializers.py
 from rest_framework import serializers
-from .models import Quest, QuestStep, StepChecklist
+from .models import Quest, QuestStep, StepChecklist, REFERENCE_SETUP_CHOICES
 from .services import apply_step_rewards
 
 
@@ -46,7 +46,7 @@ class QuestSerializer(serializers.ModelSerializer):
         model = Quest
         fields = [
             "id", "classes", "teacher", "title", "description",
-            "table_setting_type", "order_index", "is_published", "cover_image_url",
+            "table_setting_type", "order_index", "is_published", "cover_image_url", "reference_setups",
             "total_steps", "steps", "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
@@ -57,8 +57,16 @@ class QuestCreateUpdateSerializer(serializers.ModelSerializer):
         model = Quest
         fields = [
             "id", "classes", "title", "description", "table_setting_type",
-            "order_index", "is_published", "cover_image_url",
+            "order_index", "is_published", "cover_image_url", "reference_setups",
         ]
+
+    def validate_reference_setups(self, value):
+        if not isinstance(value, list):
+            raise serializers.ValidationError("Reference setups must be a list.")
+        bad = [v for v in value if v not in REFERENCE_SETUP_CHOICES]
+        if bad:
+            raise serializers.ValidationError(f"Unknown reference setup: {bad[0]}")
+        return list(dict.fromkeys(value))  # no duplicates, keep the teacher's order
 
     def validate_cover_image_url(self, value):
         # Only photos uploaded to our Cloudinary account are accepted (or empty = no cover).

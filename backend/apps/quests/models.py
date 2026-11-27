@@ -5,6 +5,16 @@ from apps.core.models import TimestampedModel
 from apps.classrooms.models import Class
 
 
+# Sample table settings a teacher can show to students on a practice quest. They match the arrangements
+# the classifier was trained to accept (plate, napkin, glass at the upper right, fork and spoon placed in
+# one of three valid ways; the knife is optional). Keep the keys in sync with the mobile app.
+REFERENCE_SETUP_CHOICES = {
+    "standard": "Usual layout",
+    "napkin_tucked": "Cutlery tucked in the napkin",
+    "fork_spoon_right": "Fork and spoon together on the right",
+}
+
+
 class Quest(TimestampedModel):
     class TableSettingType(models.TextChoices):
         TABLE_SETTING = "table_setting", "Table Setting"
@@ -24,6 +34,8 @@ class Quest(TimestampedModel):
     is_published = models.BooleanField(default=False)
     # Optional cover photo, uploaded to Cloudinary by the teacher's app.
     cover_image_url = models.URLField(max_length=500, blank=True, default="")
+    # Sample table settings (keys of REFERENCE_SETUP_CHOICES) shown to students. Empty = none, e.g. for assessment.
+    reference_setups = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering = ["order_index"]

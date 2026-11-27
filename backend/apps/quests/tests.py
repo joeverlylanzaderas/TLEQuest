@@ -106,3 +106,34 @@ class EditQuestStepsTests(APITestCase):
         self.assertEqual(r.status_code, 200, r.content)   # used to be a 500
         self.assertEqual((r.json()["checklist_text"], r.json()["order_index"]), ("uno", 2))
         self.assertEqual(self.client.delete(f"/api/quests/checklist/{item_id}/").status_code, 204)
+
+
+class ReferenceSetupTests(APITestCase):
+    def setUp(self):
+        self.teacher = User.objects.create_user(username="rt", password="x", role="teacher")
+        self.klass = Class.objects.create(teacher=self.teacher, class_name="C", section="A")
+        self.client.force_authenticate(self.teacher)
+
+    def make(self, **extra):
+        return self.client.post("/api/quests/quests/", {
+            "classes": [self.klass.id], "title": "Q", "description": "", "table_setting_type": "table_setting",
+            "order_index": 0, "is_published": False, "cover_image_url": "", **extra}, format="json")
+
+    def test_default_is_none(self):
+        r = self.make()
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(Quest.objects.get(pk=r.json()["id"]).reference_setups, [])
+
+    def test_teacher_picks_references_and_can_change_them(self):
+        r = self.make(reference_setups=["napkin_tucked", "standard", "standard"])
+        self.assertEqual(r.status_code, 201, r.content)
+        qid = r.json()["id"]
+        self.assertEqual(Quest.objects.get(pk=qid).reference_setups, ["napkin_tucked", "standard"])
+        self.assertEqual(self.client.get(f"/api/quests/quests/{qid}/").json()["reference_setups"], ["napkin_tucked", "standard"])
+        r = self.client.patch(f"/api/quests/quests/{qid}/", {"reference_setups": []}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(Quest.objects.get(pk=qid).reference_setups, [])
+
+    def test_unknown_reference_is_rejected(self):
+        self.assertEqual(self.make(reference_setups=["fancy"]).status_code, 400)
+        self.assertEqual(self.make(reference_setups="standard").status_code, 400)
