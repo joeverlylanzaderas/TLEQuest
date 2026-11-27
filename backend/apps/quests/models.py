@@ -5,13 +5,17 @@ from apps.core.models import TimestampedModel
 from apps.classrooms.models import Class
 
 
-# Sample table settings a teacher can show to students on a practice quest. They match the arrangements
-# the classifier was trained to accept (plate, napkin, glass at the upper right, fork and spoon placed in
-# one of three valid ways; the knife is optional). Keep the keys in sync with the mobile app.
+# Sample table settings a teacher can show to students on a practice quest. They come from the Accepted photos of
+# the training dataset (plate, glass at the upper right, fork and spoon placed in a valid way; knife and bowl optional).
+# Keep the keys in sync with mobile/src/constants/referenceSetups.ts.
 REFERENCE_SETUP_CHOICES = {
-    "standard": "Usual layout",
-    "napkin_tucked": "Cutlery tucked in the napkin",
-    "fork_spoon_right": "Fork and spoon together on the right",
+    "napkin_on_plate": "Napkin on the plate",
+    "napkin_rose": "Napkin shaped on the plate",
+    "napkin_left": "Napkin beside the fork",
+    "cutlery_right": "Fork, knife and spoon on the right",
+    "fork_spoon_right": "Fork and spoon on the right",
+    "napkin_tucked": "Cutlery in the napkin (on the plate)",
+    "tucked_beside_plate": "Cutlery in the napkin (beside the plate)",
 }
 
 
