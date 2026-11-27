@@ -155,13 +155,19 @@ class QuestProgressSerializer(serializers.ModelSerializer):
 
     def get_review_status(self, obj):
         """'none' = nothing submitted yet, 'waiting' = submitted, waiting for
-        the teacher's review, 'reviewed' = teacher left feedback (final
-        points + badge released)."""
+        the teacher's review, 'reviewed' = teacher left a good review (final
+        points + badge released), 'resubmit' = the teacher asked the group to
+        submit again (1-3 stars, or "allow resubmit" ticked)."""
         from apps.submissions.models import Submission
-        subs = Submission.objects.filter(quest_assignment_id=obj.quest_assignment_id)
-        if subs.filter(reviewed_at__isnull=False).exists():
-            return "reviewed"
-        return "waiting" if subs.exists() else "none"
+        latest = (
+            Submission.objects.filter(quest_assignment_id=obj.quest_assignment_id)
+            .order_by("-submitted_at", "-id").first()
+        )
+        if latest is None:
+            return "none"
+        if latest.reviewed_at is None:
+            return "waiting"
+        return "resubmit" if latest.resubmission_requested else "reviewed"
 
     def get_teacher_feedback(self, obj):
         sub = self._reviewed_submission(obj)

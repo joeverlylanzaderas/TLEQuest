@@ -31,9 +31,24 @@ class SubmissionCreateSerializer(serializers.ModelSerializer):
 
 
 class TeacherReviewSerializer(serializers.ModelSerializer):
+    """The star rating is required. 1-3 stars = the group must resubmit; 4-5 stars = good,
+    unless the teacher ticks allow_resubmit (a fallback to let the group try again)."""
     class Meta:
         model = Submission
-        fields = ["teacher_feedback", "teacher_rating"]
+        fields = ["teacher_feedback", "teacher_rating", "allow_resubmit"]
+        extra_kwargs = {"teacher_rating": {"allow_null": False, "required": False}}
+
+    def validate(self, attrs):
+        rating = attrs.get("teacher_rating", getattr(self.instance, "teacher_rating", None))
+        if rating is None:
+            raise serializers.ValidationError({"teacher_rating": "Please give a star rating from 1 to 5."})
+        return attrs
+
+    def update(self, instance, validated_data):
+        rating = validated_data.get("teacher_rating", instance.teacher_rating)
+        allow = validated_data.get("allow_resubmit", instance.allow_resubmit)
+        instance.resubmission_requested = rating <= 3 or bool(allow)
+        return super().update(instance, validated_data)
 
 
 class SubmissionSerializer(serializers.ModelSerializer):
@@ -56,7 +71,8 @@ class SubmissionSerializer(serializers.ModelSerializer):
             "id", "quest_assignment", "quest_title", "group", "group_name",
             "student", "student_username", "image_url", "classifier_result",
             "confidence_score", "generated_feedback", "teacher_feedback",
-            "teacher_rating", "is_reviewed", "reviewed_by", "reviewed_by_username",
+            "teacher_rating", "allow_resubmit", "resubmission_requested",
+            "is_reviewed", "reviewed_by", "reviewed_by_username",
             "student_name", "reviewed_by_name",
             "submitted_at", "reviewed_at",
         ]

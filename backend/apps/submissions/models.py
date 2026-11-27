@@ -26,12 +26,16 @@ class Submission(TimestampedModel):
     # Teacher review — feedback text + optional star rating, no approve/reject
     # status per adviser's guidance. Leaving feedback is what releases the
     # quest's final points + badge to the whole group (see
-    # apps/rewards/services.release_quest_rewards). No resubmission: the
-    # group's table setup is gone by the time the teacher reviews it.
+    # apps/rewards/services.release_quest_rewards), but only for a rating of 4-5.
     teacher_feedback = models.TextField(blank=True)
     teacher_rating = models.PositiveSmallIntegerField(
         null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(5)]
     )
+    # Resubmission. A rating of 1-3 stars asks the group to redo and resubmit; 4-5 stars are good.
+    # For a 4-5 star review the teacher can still tick "allow resubmit". Both are set by the review
+    # (see TeacherReviewSerializer), never by the client, so old reviews (before this rule) stay as they were.
+    allow_resubmit = models.BooleanField(default=False)
+    resubmission_requested = models.BooleanField(default=False)
     # Who actually left the review — set server-side in TeacherReviewView,
     # never from client data (same as reviewed_at). Previously this had to
     # be inferred as "whoever owns the quest," which silently misattributed

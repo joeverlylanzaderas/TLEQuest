@@ -51,7 +51,9 @@ class SubmissionListCreateView(ReadAfterWriteMixin, generics.ListCreateAPIView):
         quest_assignment, group = self.get_assignment_and_group()
         if group.leader_id != self.request.user.id:
             raise PermissionDenied("Only the current group leader can submit the final output.")
-        if Submission.objects.filter(quest_assignment=quest_assignment, reviewed_at__isnull=False).exists():
+        # A new submission is only allowed when nothing was reviewed yet, or when the teacher asked for a resubmission
+        latest = Submission.objects.filter(quest_assignment=quest_assignment).order_by("-submitted_at", "-id").first()
+        if latest and latest.reviewed_at and not latest.resubmission_requested:
             raise PermissionDenied("Your teacher already reviewed this quest's output.")
         submission = serializer.save(quest_assignment=quest_assignment, group=group, student=self.request.user)
 
@@ -103,9 +105,17 @@ class TeacherReviewView(ReadAfterWriteMixin, generics.UpdateAPIView):
                 GroupMember.objects.filter(group=submission.group).values_list("student_id", flat=True)
             )
 
-            title = "Your submission was reviewed"
-            message = f"Feedback is in for \"{quest_title}\"."
-            released = release_quest_rewards(submission.quest_assignment)
+            if submission.resubmission_requested and submission.teacher_rating <= 3:
+                title = "Please resubmit"
+                message = f"Your teacher asked your group to redo and resubmit \"{quest_title}\". Check the feedback."
+            elif submission.resubmission_requested:
+                title = "Your submission was reviewed"
+                message = f"Feedback is in for \"{quest_title}\". You may resubmit if you want to improve it."
+            else:
+                title = "Your submission was reviewed"
+                message = f"Feedback is in for \"{quest_title}\"."
+            # Final points + badge are released for a good rating (4-5). 1-3 stars means redo first.
+            released = release_quest_rewards(submission.quest_assignment) if submission.teacher_rating >= 4 else {}
 
         for student_id in member_ids:
             notify(

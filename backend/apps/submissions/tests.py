@@ -56,7 +56,7 @@ class RewardReleaseTests(APITestCase):
         self.assertEqual(StudentReward.objects.count(), 2)
 
         # 2. Teacher feedback -> final points + badge to BOTH members
-        r = self.client.patch(self.url, {"teacher_feedback": "good"}, format="json")
+        r = self.client.patch(self.url, {"teacher_feedback": "good", "teacher_rating": 4}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(StudentReward.objects.count(), 6)
         for s in (self.s1, self.s2):
@@ -117,3 +117,72 @@ class RewardReleaseTests(APITestCase):
         self.client.force_authenticate(self.s1)
         rows = self.client.get("/api/assignments/progress/").json()
         self.assertEqual(rows[0]["quest_cover_image_url"], ok)
+
+
+class ResubmissionTests(RewardReleaseTests):
+    """Rating is required; 1-3 stars = redo; 4-5 = good; allow_resubmit is a fallback for 4-5."""
+
+    def submit(self):
+        self.client.force_authenticate(self.s1)
+        return self.client.post("/api/submissions/submissions/", {
+            "quest_assignment": self.assignment.id, "image_url": "https://res.cloudinary.com/x/image/upload/z.jpg",
+            "classifier_result": "ACCEPTED", "confidence_score": 0.9, "generated_feedback": "x"}, format="json")
+
+    def status(self):
+        self.client.force_authenticate(self.s1)
+        pid = QuestProgress.objects.get(student=self.s1).id
+        return self.client.get(f"/api/assignments/progress/{pid}/").json()["review_status"]
+
+    def review(self, url, **data):
+        self.client.force_authenticate(self.teacher)
+        return self.client.patch(url, data, format="json")
+
+    def test_rating_is_required(self):
+        self.assertEqual(self.review(self.url, teacher_feedback="ok").status_code, 400)
+        self.assertEqual(self.review(self.url, teacher_feedback="ok", teacher_rating=None).status_code, 400)
+        self.assertEqual(self.review(self.url, teacher_feedback="ok", teacher_rating=6).status_code, 400)
+        self.assertEqual(self.review(self.url, teacher_rating=3).status_code, 200)  # feedback text is optional
+
+    def test_low_rating_asks_for_resubmission_and_holds_rewards(self):
+        r = self.review(self.url, teacher_feedback="Redo the glass", teacher_rating=2)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()["resubmission_requested"])
+        self.assertEqual(StudentReward.objects.count(), 0)  # no final points / badge yet
+        self.assertEqual(Notification.objects.filter(title="Please resubmit").count(), 2)
+        self.assertEqual(self.status(), "resubmit")
+
+        # the group resubmits -> waiting for the new review
+        r = self.submit()
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(self.status(), "waiting")
+
+        # the new photo is rated 5 -> good: rewards released, no more resubmitting
+        new = Submission.objects.order_by("-submitted_at", "-id").first()
+        r = self.review(f"/api/submissions/submissions/{new.id}/review/", teacher_rating=5)
+        self.assertFalse(r.json()["resubmission_requested"])
+        self.assertEqual(StudentReward.objects.filter(reward__reward_type="badge").count(), 2)
+        self.assertEqual(self.status(), "reviewed")
+        self.assertEqual(self.submit().status_code, 403)
+
+    def test_good_rating_does_not_need_resubmission(self):
+        r = self.review(self.url, teacher_rating=4)
+        self.assertFalse(r.json()["resubmission_requested"])
+        self.assertEqual(self.status(), "reviewed")
+        self.assertEqual(self.submit().status_code, 403)
+        self.assertEqual(StudentReward.objects.filter(reward__reward_type="badge").count(), 2)
+
+    def test_allow_resubmit_on_a_good_rating(self):
+        r = self.review(self.url, teacher_rating=5, allow_resubmit=True)
+        self.assertTrue(r.json()["resubmission_requested"])
+        self.assertEqual(StudentReward.objects.filter(reward__reward_type="badge").count(), 2)  # still good, rewards given
+        self.assertEqual(self.status(), "resubmit")
+        self.assertEqual(self.submit().status_code, 201)
+        # untick it on the same review later -> back to reviewed
+        r = self.review(self.url, teacher_rating=5, allow_resubmit=False)
+        self.assertFalse(r.json()["resubmission_requested"])
+
+    def test_old_reviews_are_not_reopened(self):
+        # a review from before this rule (rating 2, flag never set) stays reviewed
+        Submission.objects.filter(pk=self.sub.pk).update(reviewed_at=timezone.now(), teacher_rating=2)
+        self.assertEqual(self.status(), "reviewed")
+        self.assertEqual(self.submit().status_code, 403)
