@@ -68,6 +68,7 @@ export default function SubmissionReview() {
   const [group, setGroup] = useState<Group | null>(null); // for the students' real names + group members
   const [feedback, setFeedback] = useState('');
   const [rating, setRating] = useState<number>(0);
+  const [allowResubmit, setAllowResubmit] = useState(false); // fallback for 4-5 stars
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [zoom, setZoom] = useState(false);
@@ -80,6 +81,7 @@ export default function SubmissionReview() {
       setSubmission(s);
       setFeedback(s.teacher_feedback || '');
       setRating(s.teacher_rating || 0);
+      setAllowResubmit(!!s.allow_resubmit);
       // Names + members: find this submission's group among the teacher's classes.
       // If it fails we simply fall back to the username, so the review is never blocked.
       try {
@@ -102,18 +104,23 @@ export default function SubmissionReview() {
 
   async function handleSave() {
     if (!submission) return;
-    if (!feedback.trim() && rating === 0) {
-      Alert.alert('Nothing to save', 'Write some feedback or give a star rating first.');
+    if (rating === 0) {
+      Alert.alert('Star rating needed', 'Please give a star rating from 1 to 5 before sending your review.');
       return;
     }
     setIsSaving(true);
     try {
       const updated = await reviewSubmission(submission.id, {
         teacher_feedback: feedback.trim(),
-        teacher_rating: rating > 0 ? rating : null,
+        teacher_rating: rating,
+        allow_resubmit: rating >= 4 ? allowResubmit : false,
       });
       setSubmission(updated);
-      toast.success('Review sent. Final points and badge released to the group.');
+      toast.success(
+        updated.resubmission_requested
+          ? 'Review sent. The group was asked to resubmit.'
+          : 'Review sent. Final points and badge released to the group.'
+      );
       router.back();
     } catch (e: any) {
       toast.error(errorText(e, 'Could not save your review.'));
@@ -245,16 +252,42 @@ export default function SubmissionReview() {
 
         <FadeIn delay={120}>
           <View style={styles.card} {...target('detail-rating')}>
-            <Text style={styles.sectionLabel}>RATING (OPTIONAL)</Text>
+            <Text style={styles.sectionLabel}>STAR RATING (REQUIRED)</Text>
             <View style={styles.starRow}>
               {[1, 2, 3, 4, 5].map((n) => (
-                <TouchableOpacity key={n} onPress={() => setRating(rating === n ? 0 : n)} hitSlop={6}>
+                <TouchableOpacity key={n} onPress={() => setRating(n)} hitSlop={6} accessibilityLabel={`${n} star${n === 1 ? '' : 's'}`}>
                   <Ionicons name={n <= rating ? 'star' : 'star-outline'} size={34} color={GOLD} />
                 </TouchableOpacity>
               ))}
             </View>
 
-            <Text style={[styles.sectionLabel, { marginTop: 16 }]}>NOTE FOR THE GROUP</Text>
+            {/* What the rating means for the group */}
+            {rating === 0 ? (
+              <Text style={styles.ratingHint}>1 to 3 stars: the group redoes and resubmits. 4 to 5 stars: good, no need to redo.</Text>
+            ) : rating <= 3 ? (
+              <View style={[styles.ratingBox, styles.ratingBoxRedo]}>
+                <Ionicons name="refresh-circle" size={18} color={ORANGE} />
+                <Text style={styles.ratingBoxText}>The group will be asked to redo and resubmit. Final points and badge are given after a good rating.</Text>
+              </View>
+            ) : (
+              <>
+                <View style={[styles.ratingBox, styles.ratingBoxGood]}>
+                  <Ionicons name="checkmark-circle" size={18} color={GREEN} />
+                  <Text style={styles.ratingBoxText}>Good work. The group does not need to redo it, and the final points and badge are released.</Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.allowRow}
+                  onPress={() => setAllowResubmit((v) => !v)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: allowResubmit }}
+                >
+                  <Ionicons name={allowResubmit ? 'checkbox' : 'square-outline'} size={22} color={allowResubmit ? GREEN : '#B8A671'} />
+                  <Text style={styles.allowText}>Also allow the group to resubmit</Text>
+                </TouchableOpacity>
+              </>
+            )}
+
+            <Text style={[styles.sectionLabel, { marginTop: 16 }]}>NOTE FOR THE GROUP (OPTIONAL)</Text>
             <View style={styles.quickRow}>
               {QUICK_NOTES.map((q) => (
                 <TouchableOpacity key={q} style={styles.quickChip} onPress={() => addQuickNote(q)} activeOpacity={0.7}>
@@ -346,6 +379,13 @@ const styles = StyleSheet.create({
 
   sectionLabel: { fontSize: 10, fontWeight: '800', color: T('#8A6A2A'), letterSpacing: 0.8 },
   starRow: { flexDirection: 'row', gap: 6 },
+  ratingHint: { fontSize: 11, color: T('#8A6A2A'), marginTop: 8, lineHeight: 16 },
+  ratingBox: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, padding: 10, marginTop: 10 },
+  ratingBoxRedo: { backgroundColor: '#FFF1E6' },
+  ratingBoxGood: { backgroundColor: '#ECFDF3' },
+  ratingBoxText: { flex: 1, fontSize: 12, color: '#444', lineHeight: 17 },
+  allowRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  allowText: { fontSize: 13, fontWeight: '700', color: BROWN },
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   quickChip: { backgroundColor: '#FFF1C7', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
   quickText: { fontSize: 12, fontWeight: '700', color: BROWN },
