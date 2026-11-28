@@ -13,6 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { enqueueSubmission, flushQueue, getItemStatus, discardSubmission } from '../utils/submissionQueue';
 import { QuestProgressDetail } from '../types/assignments';
 import { getSubmissions } from '../api/submissions';
+import TableSettingReference, { ReferenceButton } from './TableSettingReference';
 import { Submission } from '../types/submissions';
 
 const BROWN = T('#5C2C16');
@@ -24,12 +25,11 @@ const ORANGE = T('#EA580C');
 // broken classifier is never hidden.
 const ALLOW_FALLBACK = false;
 
-// Quick AI check right after the photo is taken, so the student can fix the table and retake before submitting.
-// After this many quick checks the student can still take photos and submit; the AI then only runs on Submit.
-const MAX_PRECHECKS = 3;
+// Quick AI check right after every photo is taken, so the student can fix the table and retake before submitting.
+// There is no limit on retakes.
 
 // What the quick check tells the student. It never blocks Submit: the teacher makes the final decision.
-type Pre = { uri: string; status: 'checking' | 'ok' | 'review' | 'unavailable' | 'limit' };
+type Pre = { uri: string; status: 'checking' | 'ok' | 'review' | 'unavailable' };
 
 function feedbackFor(label: string): string {
   return label === 'ACCEPTED'
@@ -75,10 +75,10 @@ export default function SubmitOutputCard({ progress }: Props) {
   // The group's submission for this quest (photo, AI result, teacher review). One submission per quest:
   // after it is sent there is no camera and no "submit another" button, only the result.
   const [sub, setSub] = useState<Submission | null>(null);
+  const [refOpen, setRefOpen] = useState(false); // sample table setting to compare against before submitting
   const [zoomOpen, setZoomOpen] = useState(false); // full-screen view of the submitted photo
   // Quick check of the photo that was just taken (before Submit)
   const [pre, setPre] = useState<Pre | null>(null);
-  const [checksUsed, setChecksUsed] = useState(0);
   const preRef = useRef<{ uri: string; promise: Promise<ClassificationResult | null> } | null>(null);
 
   const loadSub = useCallback(async () => {
@@ -118,12 +118,6 @@ export default function SubmitOutputCard({ progress }: Props) {
     setCameraOpen(false);
 
     // Quick AI check so the student sees the result before submitting
-    if (checksUsed >= MAX_PRECHECKS) {
-      preRef.current = null;
-      setPre({ uri, status: 'limit' });
-      return;
-    }
-    setChecksUsed((n) => n + 1);
     setPre({ uri, status: 'checking' });
     const promise = classifyImage(uri).catch(() => null);
     preRef.current = { uri, promise };
@@ -245,7 +239,6 @@ export default function SubmitOutputCard({ progress }: Props) {
           {aiChecked ? (
             <>
               <Text style={[styles.resultLabel, { color: aiColor, marginTop: 2 }]}>{accepted ? 'Accepted' : 'For review'}</Text>
-              <Text style={styles.resultConfidence}>Confidence: {(score * 100).toFixed(1)}%</Text>
               <Text style={styles.resultNote}>{feedbackFor(label)}</Text>
             </>
           ) : (
@@ -287,15 +280,40 @@ export default function SubmitOutputCard({ progress }: Props) {
     );
   }
 
+  // The teacher asked the group to submit again (1-3 stars, or "allow resubmit"). Show why, then the camera card.
+  const resubmit = progress.review_status === 'resubmit';
+  const resubStars = progress.teacher_rating ?? sub?.teacher_rating ?? 0;
+  const resubNote = progress.teacher_feedback || sub?.teacher_feedback || '';
+  const resubBanner = resubmit ? (
+    <View style={styles.resubBox}>
+      <Text style={styles.sectionHead}>YOUR TEACHER'S REVIEW</Text>
+      {resubStars > 0 ? (
+        <View style={{ flexDirection: 'row', gap: 2, marginVertical: 6 }}>
+          {[1, 2, 3, 4, 5].map((n) => (
+            <Ionicons key={n} name={n <= resubStars ? 'star' : 'star-outline'} size={20} color={ORANGE} />
+          ))}
+        </View>
+      ) : null}
+      {resubNote ? <Text style={styles.resultNote}>{resubNote}</Text> : null}
+      <Text style={[styles.resultNote, { fontWeight: '700', color: ORANGE }]}>
+        {resubStars >= 4
+          ? 'Your teacher allowed you to submit again if you want to improve it.'
+          : 'Your teacher asked your group to redo it. Fix your table setup and submit a new photo.'}
+      </Text>
+    </View>
+  ) : null;
+
   // ---- Not the leader: no buttons, just the explanation ----
   if (!progress.is_group_leader) {
     return (
       <View style={styles.card}>
-        <Text style={styles.congrats}>Congratulations!</Text>
-        <Text style={styles.title}>All Steps{'\n'}Completed!</Text>
+        <Text style={styles.congrats}>{resubmit ? 'Resubmission' : 'Congratulations!'}</Text>
+        <Text style={styles.title}>{resubmit ? 'Try\nAgain' : 'All Steps\nCompleted!'}</Text>
+        {resubBanner}
         <Text style={styles.body}>
-          You have completed all steps for this quest! Your group leader will submit your group's final output.
-          Keep it up and good luck!
+          {resubmit
+            ? 'Help your group fix the table setup. Your group leader will submit the new photo.'
+            : "You have completed all steps for this quest! Your group leader will submit your group's final output. Keep it up and good luck!"}
         </Text>
       </View>
     );
@@ -322,11 +340,13 @@ export default function SubmitOutputCard({ progress }: Props) {
   return (
     <View style={styles.card} {...target('submit-card')}>
       <SubmitTip />
-      <Text style={styles.congrats}>Congratulations!</Text>
-      <Text style={styles.title}>All Steps{'\n'}Completed!</Text>
+      <Text style={styles.congrats}>{resubmit ? 'Resubmission' : 'Congratulations!'}</Text>
+      <Text style={styles.title}>{resubmit ? 'Fix it &\nResubmit' : 'All Steps\nCompleted!'}</Text>
+      {resubBanner}
       <Text style={styles.body}>
-        Submit your final output to finish the quest. Take a clear photo of your table setup. AI will verify your
-        work automatically.
+        {resubmit
+          ? 'Fix your table setup, then take a clear photo of the new setup and submit it.'
+          : 'Submit your final output to finish the quest. Take a clear photo of your table setup. AI will verify your work automatically.'}
       </Text>
 
       {submitted ? (
@@ -339,9 +359,6 @@ export default function SubmitOutputCard({ progress }: Props) {
           <Text style={[styles.resultLabel, { color: submitted.queued ? BROWN : submitted.result.label === 'ACCEPTED' ? GREEN : ORANGE }]}>
             {submitted.queued ? 'SAVED ON YOUR PHONE' : submitted.result.label}
           </Text>
-          {!submitted.aiUnavailable && !submitted.queued && (
-            <Text style={styles.resultConfidence}>Confidence: {(submitted.result.confidence * 100).toFixed(1)}%</Text>
-          )}
           <Text style={styles.resultNote}>
             {submitted.queued
               ? 'There is no signal right now. Your photo is saved on this phone and will be sent to your teacher automatically when the signal returns. You can close this screen.'
@@ -379,32 +396,24 @@ export default function SubmitOutputCard({ progress }: Props) {
                     </View>
                     <Text style={styles.precheckText}>Submit it, or retake if you want a better photo.</Text>
                   </>
-                ) : pre.status === 'review' ? (
+                ) : (
                   <>
                     <View style={styles.precheckRow}>
                       <Ionicons name="alert-circle" size={18} color={ORANGE} />
                       <Text style={[styles.precheckTitle, { color: ORANGE }]}>Not sure about this one</Text>
                     </View>
                     <Text style={styles.precheckText}>
-                      You can retake it, or submit and your teacher will check it.
+                      Compare with the sample table setting, then retake it. Or submit and your teacher will check it.
                     </Text>
                   </>
-                ) : (
-                  <Text style={styles.precheckText}>
-                    Quick checks used up. You can still submit this photo and your teacher will check it.
-                  </Text>
                 )}
-                {pre.status !== 'limit' ? (
-                  <Text style={styles.precheckCount}>
-                    Quick check {Math.min(checksUsed, MAX_PRECHECKS)} of {MAX_PRECHECKS}
-                  </Text>
-                ) : null}
               </View>
             ) : (
               <Text style={styles.dashedText}>
                 {photoUri ? 'Looks good? Submit it, or retake.' : 'Take a photo of your finished table setup'}
               </Text>
             )}
+            {(progress.quest_reference_setups?.length ?? 0) > 0 ? <ReferenceButton onPress={() => setRefOpen(true)} /> : null}
             <TouchableOpacity style={styles.orangeButton} onPress={openCamera} disabled={isSubmitting}>
               <Text style={styles.orangeButtonText}>{photoUri ? 'Retake' : 'Take a Photo'}</Text>
             </TouchableOpacity>
@@ -442,6 +451,8 @@ export default function SubmitOutputCard({ progress }: Props) {
       )}
 
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+      <TableSettingReference visible={refOpen} setups={progress.quest_reference_setups ?? []} onClose={() => setRefOpen(false)} />
 
       {/* In-app camera: no gallery, the photo has to be taken live */}
       <CameraCapture
@@ -494,7 +505,7 @@ const styles = StyleSheet.create({
   sectionHead: { fontSize: 10, fontWeight: '800', color: T('#8A6A2A'), letterSpacing: 0.8 },
   resultBox: { width: '100%', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, padding: 18 },
   resultLabel: { fontSize: 22, fontWeight: '900', marginTop: 6 },
-  resultConfidence: { fontSize: 12, color: BROWN, fontWeight: '700', marginTop: 2 },
+  resubBox: { width: '100%', alignItems: 'center', backgroundColor: '#FFF1E6', borderRadius: 14, padding: 14, marginBottom: 14 },
   resultNote: { fontSize: 12, color: '#666', textAlign: 'center', marginTop: 8, lineHeight: 18 },
 
   errorText: { color: '#B3261E', fontSize: 12, marginTop: 12, textAlign: 'center' },

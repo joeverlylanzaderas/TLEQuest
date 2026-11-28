@@ -13,6 +13,7 @@ import { QuestProgressDetail, ProgressStep } from '../../../../src/types/assignm
 import SubmitOutputCard from '../../../../src/components/SubmitOutputCard';
 import { useCoachTarget, useScreenTour } from '../../../../src/components/CoachTour';
 import QuestCover from '../../../../src/components/QuestCover';
+import TableSettingReference, { ReferenceButton, FAMILIARIZE_SECONDS } from '../../../../src/components/TableSettingReference';
 import { FadeIn, PressableScale, AnimatedBar, Confetti } from '../../../../src/components/Motion';
 
 const GOLD = T('#F5B921');
@@ -55,6 +56,20 @@ export default function QuestOverview() {
     if (wasOpen.current === false && done) setCelebrate(true);
     wasOpen.current = done;
   }, [progress?.completed_at, !!progress]);
+
+  // Sample table setting: shown for a minute when a quest is first opened (0% done), reopenable any time
+  const [refOpen, setRefOpen] = useState(false);
+  const [refTimed, setRefTimed] = useState(false);
+  const refShown = useRef(false);
+  const refSetups = progress?.quest_reference_setups ?? [];
+  useEffect(() => {
+    if (!progress || refShown.current) return;
+    refShown.current = true;
+    if (refSetups.length > 0 && progress.percent_complete === 0 && !progress.completed_at) {
+      setRefTimed(true);
+      setRefOpen(true);
+    }
+  }, [!!progress]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
     setError('');
@@ -141,6 +156,10 @@ export default function QuestOverview() {
             <Text style={styles.aboutText}>{progress.quest_description}</Text>
           </View>
           </FadeIn>
+        ) : null}
+
+        {refSetups.length > 0 && progress?.review_status !== 'reviewed' ? (
+          <ReferenceButton onPress={() => { setRefTimed(false); setRefOpen(true); }} />
         ) : null}
 
         {progress && progress.steps.length === 0 ? (
@@ -243,6 +262,12 @@ export default function QuestOverview() {
 
         {progress?.completed_at ? <SubmitOutputCard progress={progress} /> : null}
       </ScrollView>
+      <TableSettingReference
+        visible={refOpen}
+        setups={refSetups}
+        seconds={refTimed ? FAMILIARIZE_SECONDS : undefined}
+        onClose={() => setRefOpen(false)}
+      />
       <Confetti active={celebrate} onDone={() => setCelebrate(false)} />
     </View>
   );

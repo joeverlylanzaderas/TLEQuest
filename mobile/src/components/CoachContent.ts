@@ -118,7 +118,7 @@ export const COACH_TOURS: Record<string, CoachTourDef> = {
       {
         target: 'detail-rating',
         title: 'Give your review',
-        body: 'Tap the stars to rate. Tap a quick note, or type your own. Both are optional.',
+        body: 'Tap the stars to rate (required). 1 to 3 stars asks the group to resubmit; 4 to 5 stars is good. A note for the group is optional.',
       },
       {
         title: 'Send it',

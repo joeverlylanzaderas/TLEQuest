@@ -2,7 +2,7 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import {
   View, Text, TextInput, ScrollView, TouchableOpacity, StyleSheet,
-  ActivityIndicator, Alert, Modal, Switch,
+  ActivityIndicator, Alert, Modal, Switch, BackHandler,
 } from 'react-native';
 import { T, HEADER_BG, HEADER_TEXT, activeTheme } from '../../../src/theme/theme';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
@@ -19,6 +19,8 @@ import { ClassSummary } from '../../../src/types/classrooms';
 import KeyboardSafe from '../../../src/components/KeyboardSafe';
 import { useToast } from '../../../src/components/Toast';
 import CoverPhotoPicker from '../../../src/components/CoverPhotoPicker';
+import { REFERENCE_SETUPS } from '../../../src/constants/referenceSetups';
+import { TableSettingDiagram } from '../../../src/components/TableSettingReference';
 import DatePickerField from '../../../src/components/DatePickerField';
 import { parseISODate, startOfDay, startOfDayISO, endOfDayISO } from '../../../src/utils/dates';
 
@@ -32,6 +34,30 @@ interface GroupOption {
   id: number;
   name: string;
   className: string;
+}
+
+// A collapsible section: one line when closed (title + short summary), the fields when open.
+function Section({ icon, title, summary, open, onToggle, children }: {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  title: string;
+  summary: string;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={styles.sectionCard}>
+      <TouchableOpacity style={styles.sectionHeader} onPress={onToggle} accessibilityRole="button" accessibilityState={{ expanded: open }}>
+        <Ionicons name={icon} size={20} color={ORANGE} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.sectionName}>{title}</Text>
+          {!open ? <Text style={styles.sectionSummary} numberOfLines={1}>{summary}</Text> : null}
+        </View>
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={T('#8A6A2A')} />
+      </TouchableOpacity>
+      {open ? <View style={styles.sectionBody}>{children}</View> : null}
+    </View>
+  );
 }
 
 export default function QuestDetailScreen() {
@@ -48,6 +74,12 @@ export default function QuestDetailScreen() {
   const [descriptionDraft, setDescriptionDraft] = useState('');
   const [coverDraft, setCoverDraft] = useState('');
   const [isSavingHeader, setIsSavingHeader] = useState(false);
+  // Edits stay as a draft until the teacher taps Save Changes (or are dropped with Cancel)
+  const [publishDraft, setPublishDraft] = useState(false);
+  const [referenceDraft, setReferenceDraft] = useState<string[]>([]); // sample table settings students see
+  const toggleReference = (key: string) =>
+    setReferenceDraft((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+  const [isSavingAll, setIsSavingAll] = useState(false);
 
   // ---- Classes multi-select ----
   const [myClasses, setMyClasses] = useState<ClassSummary[]>([]);
@@ -80,6 +112,10 @@ export default function QuestDetailScreen() {
   const [modalBadgeName, setModalBadgeName] = useState('');
   const [isSavingStep, setIsSavingStep] = useState(false);
 
+  // Which section is open (one at a time keeps the screen short)
+  const [openSection, setOpenSection] = useState<'details' | 'classes' | 'dates' | 'references' | null>(null);
+  const toggleSection = (k: 'details' | 'classes' | 'dates' | 'references') => setOpenSection((cur) => (cur === k ? null : k));
+
   function extractErrorMessage(e: any, fallback: string): string {
     const data = e?.response?.data;
     if (!data) return fallback;
@@ -98,6 +134,8 @@ export default function QuestDetailScreen() {
       setDescriptionDraft(data.description);
       setCoverDraft(data.cover_image_url || '');
       setSelectedClassIds(data.classes);
+      setPublishDraft(data.is_published);
+      setReferenceDraft(data.reference_setups ?? []);
     } catch (e: any) {
       setError(extractErrorMessage(e, 'Could not load this quest.'));
     }
@@ -159,82 +197,95 @@ export default function QuestDetailScreen() {
     );
   }
 
-  async function handleSaveClasses() {
-    if (!quest) return;
+  // The class picker only changes the draft; it is saved with Save Changes
+  function handleSaveClasses() {
     if (selectedClassIds.length === 0) {
       Alert.alert('No classes selected', 'A quest must belong to at least one class.');
       return;
     }
-    setIsSavingClasses(true);
-    try {
-      const updated = await updateQuest(quest.id, { classes: selectedClassIds });
-      setQuest(updated);
-      setClassPickerVisible(false);
-      toast.success('Classes updated');
-    } catch (e: any) {
-      toast.error(extractErrorMessage(e, 'Could not update classes.'));
-    } finally {
-      setIsSavingClasses(false);
-    }
+    setClassPickerVisible(false);
   }
 
   // shows "Saved" on the Save Changes button for 2.5 s so the teacher can see it worked
   const [headerSaved, setHeaderSaved] = useState(false);
 
-  async function handleSaveHeader() {
+  const sameDay = (x: Date | null, y: Date | null) =>
+    (!x && !y) || (!!x && !!y && startOfDay(x).getTime() === startOfDay(y).getTime());
+
+  // ---- What has the teacher changed but not saved yet? ----
+  const changedAssignments = assignments.filter((a) => {
+    const e = editingDates[a.id];
+    return !!e && (!sameDay(e.start, parseISODate(a.start_date)) || !sameDay(e.due, parseISODate(a.due_date)));
+  });
+  const classesChanged = !!quest && [...selectedClassIds].sort().join(',') !== [...quest.classes].sort().join(',');
+  const detailsChanged = !!quest && (
+    titleDraft.trim() !== quest.title ||
+    descriptionDraft.trim() !== quest.description ||
+    coverDraft !== (quest.cover_image_url || '')
+  );
+  const publishChanged = !!quest && publishDraft !== quest.is_published;
+  const referencesChanged = !!quest && [...referenceDraft].sort().join(',') !== [...(quest.reference_setups ?? [])].sort().join(',');
+  const dirty = detailsChanged || classesChanged || publishChanged || referencesChanged || changedAssignments.length > 0;
+
+  function handleCancel() {
+    if (!dirty) {
+      router.back();
+      return;
+    }
+    Alert.alert('Discard changes?', 'Your unsaved changes to this quest will be lost.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => router.back() },
+    ]);
+  }
+
+  // Phone back button asks first when there is something unsaved
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!dirty) return false;
+      handleCancel();
+      return true;
+    });
+    return () => sub.remove();
+  }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function handleSaveAll() {
+    if (!quest || !dirty) return;
     if (!titleDraft.trim()) {
       Alert.alert('Missing title', 'Quest title cannot be empty.');
       return;
     }
-    setIsSavingHeader(true);
-    try {
-      const updated = await updateQuest(questId, {
-        title: titleDraft.trim(),
-        description: descriptionDraft.trim(),
-        cover_image_url: coverDraft,
-      });
-      setQuest(updated);
-      setHeaderSaved(true);
-      setTimeout(() => setHeaderSaved(false), 2500);
-      toast.success('Quest details saved');
-    } catch (e: any) {
-      toast.error(extractErrorMessage(e, 'Could not save changes.'));
-    } finally {
-      setIsSavingHeader(false);
-    }
-  }
-
-  async function handleTogglePublish() {
-    if (!quest) return;
-    try {
-      const updated = await updateQuest(quest.id, { is_published: !quest.is_published });
-      setQuest(updated);
-      toast.success(updated.is_published ? 'Quest published' : 'Quest moved to draft');
-    } catch (e: any) {
-      toast.error(extractErrorMessage(e, 'Could not update publish status.'));
-    }
-  }
-
-  async function handleSaveDates(assignmentId: number) {
-    const { start, due } = editingDates[assignmentId] ?? { start: null, due: null };
-    if (start && due && startOfDay(due) < startOfDay(start)) {
-      Alert.alert('Check the dates', 'The due date cannot be before the start date.');
+    if (selectedClassIds.length === 0) {
+      Alert.alert('No classes selected', 'A quest must belong to at least one class.');
       return;
     }
-    setSavingAssignmentId(assignmentId);
+    for (const a of changedAssignments) {
+      const { start, due } = editingDates[a.id];
+      if (start && due && startOfDay(due) < startOfDay(start)) {
+        Alert.alert('Check the dates', `${a.group_name || 'A group'}: the due date cannot be before the start date.`);
+        return;
+      }
+    }
+
+    setIsSavingAll(true);
     try {
-      const updated = await updateAssignmentDates(assignmentId, {
-        start_date: startOfDayISO(start),
-        due_date: endOfDayISO(due),
-      });
-      setAssignments((prev) => prev.map((a) => (a.id === assignmentId ? updated : a)));
-      setSavedAssignmentId(assignmentId);
-      setTimeout(() => setSavedAssignmentId(null), 1500);
-      toast.success('Dates saved');
+      if (detailsChanged || classesChanged || publishChanged || referencesChanged) {
+        await updateQuest(questId, {
+          ...(detailsChanged ? { title: titleDraft.trim(), description: descriptionDraft.trim(), cover_image_url: coverDraft } : {}),
+          ...(classesChanged ? { classes: selectedClassIds } : {}),
+          ...(publishChanged ? { is_published: publishDraft } : {}),
+          ...(referencesChanged ? { reference_setups: referenceDraft } : {}),
+        });
+      }
+      for (const a of changedAssignments) {
+        const { start, due } = editingDates[a.id];
+        await updateAssignmentDates(a.id, { start_date: startOfDayISO(start), due_date: endOfDayISO(due) });
+      }
+      await Promise.all([loadQuest(), loadAssignments()]);
+      toast.success('Changes saved');
     } catch (e: any) {
-      toast.error(extractErrorMessage(e, 'Could not update the dates.'));
+      toast.error(extractErrorMessage(e, 'Could not save the changes. Nothing was lost, so you can try again.'));
     } finally {
-      setSavingAssignmentId(null);
+      setIsSavingAll(false);
     }
   }
 
@@ -425,10 +476,12 @@ export default function QuestDetailScreen() {
 
   const pickedNames = groupOptions.filter((g) => pickedGroupIds.includes(g.id)).map((g) => g.name).join(', ');
 
+  const classNames = selectedClassIds.map((cid) => myClasses.find((c) => c.id === cid)?.class_name || `#${cid}`).join(', ');
+
   return (
     <View style={{ flex: 1, backgroundColor: CREAM }}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backRow}>
+        <TouchableOpacity onPress={handleCancel} style={styles.backRow}>
           <Ionicons name="arrow-back" size={20} color={BROWN} />
           <Text style={styles.headerTitle}>Edit Quest</Text>
         </TouchableOpacity>
@@ -438,29 +491,77 @@ export default function QuestDetailScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        <View style={styles.detailsCard}>
-          <View style={styles.publishRow}>
-            <Text style={[styles.statusBadge, quest.is_published ? styles.statusPublished : styles.statusDraft]}>
-              {quest.is_published ? 'Published' : 'Draft'}
+        {/* ---- Summary: what quest is this, is it live? ---- */}
+        <View style={styles.summaryCard}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.summaryTitle} numberOfLines={2}>{quest.title}</Text>
+            <Text style={[styles.statusBadge, publishDraft ? styles.statusPublished : styles.statusDraft]}>
+              {publishDraft ? 'Published' : 'Draft'}
             </Text>
-            <Switch value={quest.is_published} onValueChange={handleTogglePublish} trackColor={{ false: T('#EADEC9'), true: GREEN }} />
           </View>
+          <View style={{ alignItems: 'center' }}>
+            <Switch value={publishDraft} onValueChange={setPublishDraft} trackColor={{ false: T('#EADEC9'), true: GREEN }} />
+            <Text style={styles.summaryHint}>{publishDraft ? 'Visible' : 'Hidden'}</Text>
+          </View>
+        </View>
 
-          <Text style={styles.label}>Assigned Classes:</Text>
+        {/* ---- Details ---- */}
+        <Section icon="create-outline" title="Details" summary="Title, description, cover photo" open={openSection === 'details'} onToggle={() => toggleSection('details')}>
+          <Text style={styles.label}>Quest Title</Text>
+          <TextInput style={styles.input} value={titleDraft} onChangeText={setTitleDraft} />
+
+          <Text style={styles.label}>Description</Text>
+          <TextInput style={[styles.input, styles.multiline]} value={descriptionDraft} onChangeText={setDescriptionDraft} multiline />
+
+          <Text style={styles.label}>Cover Photo</Text>
+          <CoverPhotoPicker value={coverDraft} onChange={setCoverDraft} />
+        </Section>
+
+        {/* ---- Classes and groups ---- */}
+        <Section
+          icon="people-outline"
+          title="Classes & groups"
+          summary={`${classNames || 'No classes'} · ${assignments.length} group${assignments.length === 1 ? '' : 's'} assigned`}
+          open={openSection === 'classes'}
+          onToggle={() => toggleSection('classes')}
+        >
+          <Text style={styles.label}>Classes</Text>
           <TouchableOpacity
             style={styles.classSummaryBox}
-            onPress={() => { setSelectedClassIds(quest.classes); setClassPickerVisible(true); }}
+            onPress={() => setClassPickerVisible(true)}
           >
             <Text style={styles.classSummaryText} numberOfLines={2}>
-              {myClasses.length > 0
-                ? quest.classes.map((cid) => myClasses.find((c) => c.id === cid)?.class_name || `#${cid}`).join(', ') || 'No classes assigned'
-                : 'Loading...'}
+              {myClasses.length > 0 ? classNames || 'No classes assigned' : 'Loading...'}
             </Text>
             <Ionicons name="create-outline" size={16} color={T('#8A6A2A')} />
           </TouchableOpacity>
 
-          {/* ---- Due dates, one per group assignment ---- */}
-          <Text style={styles.label}>Start & Due Dates:</Text>
+          <Text style={styles.label}>Add groups</Text>
+          <TouchableOpacity style={styles.classSummaryBox} onPress={() => setGroupPickerVisible(true)}>
+            <Text style={styles.classSummaryText} numberOfLines={2}>
+              {pickedGroupIds.length === 0 ? 'Choose groups...' : pickedNames}
+            </Text>
+            <Ionicons name="chevron-down" size={16} color={T('#8A6A2A')} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.assignButton, pickedGroupIds.length === 0 && { opacity: 0.5 }]}
+            onPress={handleAssignToGroups}
+            disabled={isAssigning || pickedGroupIds.length === 0}
+          >
+            {isAssigning
+              ? <ActivityIndicator color="#fff" size="small" />
+              : <Text style={styles.assignButtonText}>Assign to selected groups</Text>}
+          </TouchableOpacity>
+        </Section>
+
+        {/* ---- Start and due dates (one per group) ---- */}
+        <Section
+          icon="calendar-outline"
+          title="Start & due dates"
+          summary={assignments.length === 0 ? 'Not assigned to any group yet' : `${assignments.length} group${assignments.length === 1 ? '' : 's'}`}
+          open={openSection === 'dates'}
+          onToggle={() => toggleSection('dates')}
+        >
           {assignments.length === 0 ? (
             <Text style={styles.emptyText}>Not yet assigned to any group.</Text>
           ) : (
@@ -468,7 +569,6 @@ export default function QuestDetailScreen() {
               <View key={a.id} style={styles.dueDateCard}>
                 <View style={styles.dueDateHeaderRow}>
                   <Text style={styles.dueDateGroupName}>{a.group_name || `Group #${a.group}`}</Text>
-                  {savedAssignmentId === a.id && <Text style={styles.savedText}>Saved ✓</Text>}
                 </View>
                 <Text style={styles.dateFieldLabel}>Start date</Text>
                 <DatePickerField
@@ -489,75 +589,45 @@ export default function QuestDetailScreen() {
                   minDate={editingDates[a.id]?.start ?? null}
                   placeholder="No due date"
                 />
-                <TouchableOpacity
-                  style={styles.dateSaveButton}
-                  onPress={() => handleSaveDates(a.id)}
-                  disabled={savingAssignmentId === a.id}
-                >
-                  {savingAssignmentId === a.id
-                    ? <ActivityIndicator color="#fff" size="small" />
-                    : <Text style={styles.dateSaveButtonText}>Save dates</Text>}
-                </TouchableOpacity>
               </View>
             ))
           )}
+        </Section>
 
-          {/* ---- Assign to chosen groups ---- */}
-          <Text style={styles.label}>Assign to groups:</Text>
-          <TouchableOpacity style={styles.classSummaryBox} onPress={() => setGroupPickerVisible(true)}>
-            <Text style={styles.classSummaryText} numberOfLines={2}>
-              {pickedGroupIds.length === 0 ? 'Choose groups...' : pickedNames}
-            </Text>
-            <Ionicons name="chevron-down" size={16} color={T('#8A6A2A')} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.assignButton, pickedGroupIds.length === 0 && { opacity: 0.5 }]}
-            onPress={handleAssignToGroups}
-            disabled={isAssigning || pickedGroupIds.length === 0}
-          >
-            {isAssigning
-              ? <ActivityIndicator color="#fff" size="small" />
-              : <Text style={styles.assignButtonText}>Assign to selected groups</Text>}
-          </TouchableOpacity>
+        {/* ---- Sample table settings students can look at ---- */}
+        <Section
+          icon="restaurant-outline"
+          title="Sample table settings"
+          summary={referenceDraft.length === 0 ? 'None shown to students' : `${referenceDraft.length} selected`}
+          open={openSection === 'references'}
+          onToggle={() => toggleSection('references')}
+        >
+          <Text style={styles.refHint}>
+            Choose the setups students may look at when they start the quest and before they submit. Choose none for an assessment.
+          </Text>
+          {REFERENCE_SETUPS.map((r) => {
+            const on = referenceDraft.includes(r.key);
+            return (
+              <TouchableOpacity key={r.key} style={[styles.refCard, on && styles.refCardOn]} onPress={() => toggleReference(r.key)} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
+                <View style={styles.refThumb}><TableSettingDiagram setup={r.key} small /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.refName}>{r.label}</Text>
+                  <Text style={styles.refDesc}>{r.description}</Text>
+                </View>
+                <Ionicons name={on ? 'checkbox' : 'square-outline'} size={24} color={on ? GREEN : '#B8A671'} />
+              </TouchableOpacity>
+            );
+          })}
+        </Section>
 
-          <Text style={styles.label}>Cover Photo:</Text>
-          <CoverPhotoPicker value={coverDraft} onChange={setCoverDraft} />
-
-          <Text style={styles.label}>Quest Title:</Text>
-          <TextInput style={styles.input} value={titleDraft} onChangeText={setTitleDraft} />
-
-          <Text style={styles.label}>Quest Description:</Text>
-          <TextInput
-            style={[styles.input, styles.multiline]}
-            value={descriptionDraft}
-            onChangeText={setDescriptionDraft}
-            multiline
-          />
-
-          <TouchableOpacity
-            style={[styles.saveHeaderButton, headerSaved && { backgroundColor: GREEN }]}
-            onPress={handleSaveHeader}
-            disabled={isSavingHeader}
-          >
-            {isSavingHeader ? (
-              <ActivityIndicator color="#fff" size="small" />
-            ) : headerSaved ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Ionicons name="checkmark-circle" size={16} color="#fff" />
-                <Text style={styles.saveHeaderButtonText}>Changes saved</Text>
-              </View>
-            ) : (
-              <Text style={styles.saveHeaderButtonText}>Save Changes</Text>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.deleteQuestButton} onPress={handleDeleteQuest}>
-            <Ionicons name="trash-outline" size={16} color="#B3261E" />
-            <Text style={styles.deleteQuestButtonText}>Delete Quest</Text>
+        {/* ---- Steps (always visible: the main content of a quest) ---- */}
+        <View style={styles.stepsHeader}>
+          <Text style={styles.sectionTitle}>Steps ({quest.steps?.length || 0})</Text>
+          <TouchableOpacity onPress={openAddStep} style={styles.addStepLink} accessibilityRole="button">
+            <Ionicons name="add" size={16} color={ORANGE} />
+            <Text style={styles.addStepLinkText}>Add step</Text>
           </TouchableOpacity>
         </View>
-
-        <Text style={styles.sectionTitle}>Steps ({quest.steps?.length || 0})</Text>
         {(quest.steps || []).map((step, i) => (
           <View key={step.id} style={styles.stepCard}>
             <View style={styles.stepNumberCircle}>
@@ -590,11 +660,27 @@ export default function QuestDetailScreen() {
           </View>
         ))}
 
-        <TouchableOpacity style={styles.addStepButton} onPress={openAddStep}>
-          <Text style={styles.addStepButtonText}>+ Add another step</Text>
+        {/* ---- Delete: kept away from the everyday actions ---- */}
+        <TouchableOpacity style={styles.deleteQuestButton} onPress={handleDeleteQuest}>
+          <Ionicons name="trash-outline" size={16} color="#B3261E" />
+          <Text style={styles.deleteQuestButtonText}>Delete this quest</Text>
         </TouchableOpacity>
       </ScrollView>
       </KeyboardSafe>
+
+      {/* ---- Cancel / Save Changes ---- */}
+      <View style={styles.bottomBar}>
+        <TouchableOpacity style={styles.cancelBtn} onPress={handleCancel} disabled={isSavingAll}>
+          <Text style={styles.cancelBtnText}>Cancel</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.saveBtn, (!dirty || isSavingAll) && { opacity: 0.5 }]}
+          onPress={handleSaveAll}
+          disabled={!dirty || isSavingAll}
+        >
+          {isSavingAll ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveBtnText}>Save Changes</Text>}
+        </TouchableOpacity>
+      </View>
 
       {/* ---- Group picker modal ---- */}
       <Modal visible={groupPickerVisible} transparent animationType="slide" onRequestClose={() => setGroupPickerVisible(false)}>
@@ -646,7 +732,7 @@ export default function QuestDetailScreen() {
                 {isSavingClasses ? <ActivityIndicator color={ORANGE} /> : <Ionicons name="checkmark" size={26} color={ORANGE} />}
               </TouchableOpacity>
             </View>
-            <Text style={styles.modalSubtitle}>Tap to select one or more classes.</Text>
+            <Text style={styles.modalSubtitle}>Tap to select one or more classes. Tap Save Changes on the quest page to keep them.</Text>
             <ScrollView>
               {myClasses.map((c) => {
                 const isSelected = selectedClassIds.includes(c.id);
@@ -675,9 +761,14 @@ export default function QuestDetailScreen() {
           <View style={styles.modalCard}>
             <View style={styles.modalHeaderRow}>
               <Text style={styles.modalTitle}>{editingStep ? 'Edit Step' : 'New Step'}</Text>
-              <TouchableOpacity onPress={confirmStepModal} disabled={isSavingStep}>
-                {isSavingStep ? <ActivityIndicator color={ORANGE} /> : <Ionicons name="checkmark" size={26} color={ORANGE} />}
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+                <TouchableOpacity onPress={() => setStepModalVisible(false)} disabled={isSavingStep} accessibilityLabel="Cancel">
+                  <Ionicons name="close" size={26} color={BROWN} />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={confirmStepModal} disabled={isSavingStep} accessibilityLabel="Save step">
+                  {isSavingStep ? <ActivityIndicator color={ORANGE} /> : <Ionicons name="checkmark" size={26} color={ORANGE} />}
+                </TouchableOpacity>
+              </View>
             </View>
 
             <ScrollView>
@@ -754,6 +845,28 @@ const styles = StyleSheet.create({
   error: { color: '#B3261E', marginBottom: 12 },
   emptyText: { fontSize: 12, color: T('#8A6A2A'), fontStyle: 'italic', marginBottom: 4 },
 
+  refHint: { fontSize: 11, color: T('#8A6A2A'), lineHeight: 16, marginTop: 10, marginBottom: 10 },
+  refCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 14, borderWidth: 1.5, borderColor: T('#EADEC9'), padding: 10, marginBottom: 10 },
+  refCardOn: { borderColor: GREEN, backgroundColor: '#F0FDF4' },
+  refThumb: { width: 110, height: 96, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  refName: { fontSize: 13, fontWeight: '800', color: BROWN },
+  refDesc: { fontSize: 11, color: T('#8A6A2A'), marginTop: 3, lineHeight: 16 },
+  bottomBar: { flexDirection: 'row', gap: 10, padding: 16, paddingBottom: 24, backgroundColor: CREAM, borderTopWidth: 1, borderTopColor: 'rgba(58,43,26,0.1)' },
+  cancelBtn: { flex: 1, borderWidth: 1.5, borderColor: BROWN, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
+  cancelBtnText: { color: BROWN, fontWeight: '800', fontSize: 15 },
+  saveBtn: { flex: 2, backgroundColor: ORANGE, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
+  saveBtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
+  summaryCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 16, borderWidth: 1.5, borderColor: ORANGE, padding: 16, marginBottom: 12 },
+  summaryTitle: { fontSize: 17, fontWeight: '900', color: BROWN, marginBottom: 6 },
+  summaryHint: { fontSize: 10, color: T('#8A6A2A'), fontWeight: '700' },
+  sectionCard: { backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: T('#EADEC9'), marginBottom: 10, overflow: 'hidden' },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  sectionName: { fontSize: 14, fontWeight: '800', color: BROWN },
+  sectionSummary: { fontSize: 11, color: T('#8A6A2A'), marginTop: 2 },
+  sectionBody: { paddingHorizontal: 14, paddingBottom: 14, borderTopWidth: 1, borderTopColor: 'rgba(58,43,26,0.08)' },
+  stepsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, marginBottom: 10 },
+  addStepLink: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1.5, borderColor: ORANGE },
+  addStepLinkText: { color: ORANGE, fontWeight: '800', fontSize: 12 },
   detailsCard: { backgroundColor: '#fff', borderRadius: 16, borderWidth: 1.5, borderColor: ORANGE, padding: 16, marginBottom: 20 },
   publishRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
   statusBadge: { fontSize: 11, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, overflow: 'hidden' },
@@ -791,7 +904,7 @@ const styles = StyleSheet.create({
   },
   deleteQuestButtonText: { color: '#B3261E', fontWeight: '700' },
 
-  sectionTitle: { fontSize: 15, fontWeight: '800', color: BROWN, marginBottom: 10 },
+  sectionTitle: { fontSize: 15, fontWeight: '800', color: BROWN },
   stepCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 12, padding: 12, marginBottom: 8, gap: 10 },
   stepNumberCircle: { width: 32, height: 32, borderRadius: 16, backgroundColor: ORANGE, alignItems: 'center', justifyContent: 'center' },
   stepNumberText: { color: '#fff', fontWeight: '800' },

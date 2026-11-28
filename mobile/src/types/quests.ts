@@ -28,6 +28,7 @@ export interface Quest {
   order_index: number;
   is_published: boolean;
   cover_image_url: string;
+  reference_setups: string[];
   total_steps: number;
   steps: QuestStep[];
   created_at: string;
@@ -42,6 +43,7 @@ export interface QuestCreatePayload {
   order_index: number;
   is_published: boolean;
   cover_image_url?: string;
+  reference_setups?: string[];
 }
 
 export type QuestUpdatePayload = Partial<QuestCreatePayload>;

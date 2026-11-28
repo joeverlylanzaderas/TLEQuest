@@ -9,7 +9,8 @@ export interface SubmissionCreatePayload {
 
 export interface SubmissionReviewPayload {
   teacher_feedback: string;
-  teacher_rating?: number | null;
+  teacher_rating: number;       // required: 1 to 5 stars
+  allow_resubmit?: boolean;     // for 4-5 stars: let the group try again
 }
 
 export interface Submission {
@@ -27,6 +28,8 @@ export interface Submission {
   generated_feedback: string;
   teacher_feedback: string;
   teacher_rating: number | null;
+  allow_resubmit: boolean;
+  resubmission_requested: boolean; // 1-3 stars, or allow_resubmit ticked
   is_reviewed: boolean;
   reviewed_by: number | null;
   reviewed_by_username: string | null;

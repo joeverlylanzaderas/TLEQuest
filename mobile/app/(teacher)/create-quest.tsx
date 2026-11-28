@@ -18,6 +18,8 @@ import { ClassSummary } from '../../src/types/classrooms';
 import KeyboardSafe from '../../src/components/KeyboardSafe';
 import CoverPhotoPicker from '../../src/components/CoverPhotoPicker';
 import { useToast } from '../../src/components/Toast';
+import { REFERENCE_SETUPS } from '../../src/constants/referenceSetups';
+import { TableSettingDiagram } from '../../src/components/TableSettingReference';
 import DatePickerField from '../../src/components/DatePickerField';
 import { startOfDay, startOfDayISO, endOfDayISO } from '../../src/utils/dates';
 
@@ -153,6 +155,32 @@ export default function CreateQuestScreen() {
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [dueDate, setDueDate] = useState<Date | null>(null);
   const [questMode, setQuestMode] = useState<'individual' | 'group'>('group');
+
+  // Sample table settings the students will see (empty = none, e.g. for an assessment quest)
+  const [referenceSetups, setReferenceSetups] = useState<string[]>([]);
+  function toggleReference(key: string) {
+    setReferenceSetups((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+  }
+
+  // ---- Wizard: one small part at a time ----
+  const PARTS = ['Basics', 'Steps', 'Setup', 'Review'];
+  const [part, setPart] = useState(0);
+
+  function goNext() {
+    if (part === 0) {
+      if (selectedClassIds.length === 0) return Alert.alert('Choose a class', 'Select at least one class for this quest.');
+      if (!title.trim()) return Alert.alert('Add a title', 'Please enter a quest title.');
+    }
+    if (part === 1 && steps.length === 0) return Alert.alert('Add a step', 'Add at least one step before continuing.');
+    if (part === 2 && startDate && dueDate && startOfDay(dueDate) < startOfDay(startDate)) {
+      return Alert.alert('Check the dates', 'The due date cannot be before the start date.');
+    }
+    setPart((n) => Math.min(n + 1, PARTS.length - 1));
+  }
+  function goBack() {
+    if (part === 0) router.back();
+    else setPart((n) => n - 1);
+  }
 
   const [steps, setSteps] = useState<DraftStep[]>([]);
 
@@ -314,6 +342,7 @@ export default function CreateQuestScreen() {
         order_index: 0,
         is_published: false,
         cover_image_url: coverUrl,
+        reference_setups: referenceSetups,
       });
 
       const rewardWarnings: string[] = [];
@@ -374,6 +403,7 @@ export default function CreateQuestScreen() {
     }
   }
 
+
   if (isLoadingClasses) {
     return (
       <View style={styles.centered}>
@@ -382,119 +412,184 @@ export default function CreateQuestScreen() {
     );
   }
 
+
+  const refLabels = REFERENCE_SETUPS.filter((r) => referenceSetups.includes(r.key)).map((r) => r.label);
+  const fmtDate = (d: Date | null, none: string) =>
+    d ? d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : none;
+  const isLast = part === PARTS.length - 1;
+
+  const partInfo = [
+    { title: 'Quest basics', hint: 'Who is it for, and what is it called?' },
+    { title: 'Add the steps', hint: 'Students do these in order. Each step has a checklist and can give points or a badge.' },
+    { title: 'Setup', hint: 'Choose how students take the quest and what they see while they work.' },
+    { title: 'Review and publish', hint: 'Check everything. You can still go back and change it.' },
+  ][part];
+
   return (
     <View style={{ flex: 1, backgroundColor: CREAM }}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backRow}>
+        <TouchableOpacity onPress={goBack} style={styles.backRow}>
           <Ionicons name="arrow-back" size={20} color={BROWN} />
           <Text style={styles.headerTitle}>Quest Builder</Text>
         </TouchableOpacity>
+        <View style={styles.progressWrap}>
+          <View style={styles.progressRow}>
+            {PARTS.map((_, i) => (
+              <View key={i} style={[styles.progressSeg, i <= part && styles.progressSegOn]} />
+            ))}
+          </View>
+          <Text style={styles.progressLabel}>Part {part + 1} of {PARTS.length}: {PARTS[part]}</Text>
+        </View>
       </View>
 
       <KeyboardSafe>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {error ? <Text style={styles.error}>{error}</Text> : null}
+        <Text style={styles.partTitle}>{partInfo.title}</Text>
+        <Text style={styles.partHint}>{partInfo.hint}</Text>
 
-        <View style={styles.detailsCard}>
-          <Text style={styles.cardTitle}>Quest Details</Text>
-
-          <Text style={styles.label}>Assign to Class(es):</Text>
-          <TouchableOpacity style={styles.classSummaryBox} onPress={() => setClassPickerVisible(true)}>
-            <Text style={styles.classSummaryText} numberOfLines={2}>{selectedClassNames()}</Text>
-            <Ionicons name="chevron-forward" size={16} color={T('#8A6A2A')} />
-          </TouchableOpacity>
-
-          <Text style={styles.label}>Cover Photo (optional):</Text>
-          <CoverPhotoPicker value={coverUrl} onChange={setCoverUrl} />
-
-          <Text style={styles.label}>Quest Title:</Text>
-          <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="e.g. One Course Meal Prep" />
-
-          <Text style={styles.label}>Start Date:</Text>
-          <DatePickerField
-            value={startDate}
-            onChange={(d) => {
-              setStartDate(d);
-              // keep the due date from ending up before the start date
-              if (d && dueDate && startOfDay(dueDate) < startOfDay(d)) setDueDate(null);
-            }}
-            placeholder="Right away"
-          />
-          <Text style={styles.helpText}>Students see the quest from this day. Leave empty to open it right away.</Text>
-
-          <Text style={[styles.label, { marginTop: 12 }]}>Due Date:</Text>
-          <DatePickerField value={dueDate} onChange={setDueDate} minDate={startDate} placeholder="No due date" />
-
-          <Text style={styles.label}>Quest Mode:</Text>
-          <View style={styles.pillRow}>
-            <TouchableOpacity
-              style={[styles.pill, questMode === 'individual' && styles.pillActive]}
-              onPress={() => setQuestMode('individual')}
-            >
-              <Text style={[styles.pillText, questMode === 'individual' && styles.pillTextActive]}>Individual</Text>
+        {/* ---- Part 1: basics ---- */}
+        {part === 0 && (
+          <View style={styles.detailsCard}>
+            <Text style={styles.label}>Class(es):</Text>
+            <TouchableOpacity style={styles.classSummaryBox} onPress={() => setClassPickerVisible(true)}>
+              <Text style={styles.classSummaryText} numberOfLines={2}>{selectedClassNames()}</Text>
+              <Ionicons name="chevron-forward" size={16} color={T('#8A6A2A')} />
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.pill, questMode === 'group' && styles.pillActive]}
-              onPress={() => setQuestMode('group')}
-            >
-              <Text style={[styles.pillText, questMode === 'group' && styles.pillTextActive]}>Group</Text>
-            </TouchableOpacity>
+
+            <Text style={styles.label}>Quest Title:</Text>
+            <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="e.g. One Course Meal Prep" />
+
+            <Text style={styles.label}>Description (optional):</Text>
+            <TextInput
+              style={[styles.input, styles.multiline]}
+              value={description}
+              onChangeText={setDescription}
+              placeholder="What is this quest about?"
+              multiline
+            />
+
+            <Text style={styles.label}>Cover Photo (optional):</Text>
+            <CoverPhotoPicker value={coverUrl} onChange={setCoverUrl} />
           </View>
+        )}
 
-          <Text style={styles.label}>Type:</Text>
-          <View style={styles.pillRow}>
-            <TouchableOpacity
-              style={[styles.pill, tableSettingType === 'table_setting' && styles.pillActive]}
-              onPress={() => setTableSettingType('table_setting')}
-            >
-              <Text style={[styles.pillText, tableSettingType === 'table_setting' && styles.pillTextActive]}>Table Setting</Text>
+        {/* ---- Part 2: steps ---- */}
+        {part === 1 && (
+          <>
+            {steps.map((s, i) => (
+              <View key={i} style={styles.stepCard}>
+                <View style={styles.stepNumberCircle}>
+                  <Text style={styles.stepNumberText}>{i + 1}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.stepCardTitle}>{s.title}</Text>
+                  <Text style={styles.stepCardMeta}>{stepMeta(s)}</Text>
+                </View>
+                <TouchableOpacity onPress={() => openEditStepModal(i)} style={{ padding: 4 }}>
+                  <Ionicons name="create-outline" size={20} color={BROWN} />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => removeStep(i)} style={{ padding: 4 }}>
+                  <Ionicons name="trash-outline" size={18} color="#B3261E" />
+                </TouchableOpacity>
+              </View>
+            ))}
+            <TouchableOpacity style={styles.addStepButton} onPress={openAddStepModal}>
+              <Text style={styles.addStepButtonText}>{steps.length === 0 ? 'Add the first step' : 'Add another step'}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.pill, tableSettingType === 'napkin_folding' && styles.pillActive]}
-              onPress={() => setTableSettingType('napkin_folding')}
-            >
-              <Text style={[styles.pillText, tableSettingType === 'napkin_folding' && styles.pillTextActive]}>Napkin Folding</Text>
-            </TouchableOpacity>
-          </View>
+          </>
+        )}
 
-          <Text style={styles.label}>Quest Description:</Text>
-          <TextInput
-            style={[styles.input, styles.multiline]}
-            value={description}
-            onChangeText={setDescription}
-            placeholder="What is this quest about?"
-            multiline
-          />
-        </View>
+        {/* ---- Part 3: setup (mode, type, dates, sample table settings) ---- */}
+        {part === 2 && (
+          <>
+            <View style={styles.detailsCard}>
+              <Text style={styles.label}>Who does the quest?</Text>
+              <View style={styles.pillRow}>
+                {(['individual', 'group'] as const).map((m) => (
+                  <TouchableOpacity key={m} style={[styles.pill, questMode === m && styles.pillActive]} onPress={() => setQuestMode(m)}>
+                    <Text style={[styles.pillText, questMode === m && styles.pillTextActive]}>{m === 'group' ? 'Group' : 'Individual'}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
 
-        <Text style={styles.sectionTitle}>Steps ({steps.length} added)</Text>
-        {steps.map((s, i) => (
-          <View key={i} style={styles.stepCard}>
-            <View style={styles.stepNumberCircle}>
-              <Text style={styles.stepNumberText}>{i + 1}</Text>
+              <Text style={styles.label}>Type:</Text>
+              <View style={styles.pillRow}>
+                <TouchableOpacity style={[styles.pill, tableSettingType === 'table_setting' && styles.pillActive]} onPress={() => setTableSettingType('table_setting')}>
+                  <Text style={[styles.pillText, tableSettingType === 'table_setting' && styles.pillTextActive]}>Table Setting</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.pill, tableSettingType === 'napkin_folding' && styles.pillActive]} onPress={() => setTableSettingType('napkin_folding')}>
+                  <Text style={[styles.pillText, tableSettingType === 'napkin_folding' && styles.pillTextActive]}>Napkin Folding</Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.label}>Start Date:</Text>
+              <DatePickerField
+                value={startDate}
+                onChange={(d) => {
+                  setStartDate(d);
+                  if (d && dueDate && startOfDay(dueDate) < startOfDay(d)) setDueDate(null);
+                }}
+                placeholder="Right away"
+              />
+              <Text style={styles.helpText}>Students see the quest from this day. Leave empty to open it right away.</Text>
+
+              <Text style={[styles.label, { marginTop: 12 }]}>Due Date:</Text>
+              <DatePickerField value={dueDate} onChange={setDueDate} minDate={startDate} placeholder="No due date" />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.stepCardTitle}>{s.title}</Text>
-              <Text style={styles.stepCardMeta}>{stepMeta(s)}</Text>
-            </View>
-            <TouchableOpacity onPress={() => openEditStepModal(i)} style={{ padding: 4 }}>
-              <Ionicons name="create-outline" size={20} color={BROWN} />
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => removeStep(i)} style={{ padding: 4 }}>
-              <Ionicons name="trash-outline" size={18} color="#B3261E" />
-            </TouchableOpacity>
+
+            <Text style={styles.sectionTitle}>Sample table setting for students</Text>
+            <Text style={styles.refNone}>
+              Pick the setups students may look at when they start the quest and before they submit. These are the arrangements
+              the AI was trained to accept. Choose none for an assessment, so students see no reference.
+            </Text>
+            {REFERENCE_SETUPS.map((r) => {
+              const on = referenceSetups.includes(r.key);
+              return (
+                <TouchableOpacity key={r.key} style={[styles.refCard, on && styles.refCardOn]} onPress={() => toggleReference(r.key)} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
+                  <View style={styles.refThumb}><TableSettingDiagram setup={r.key} small /></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.refName}>{r.label}</Text>
+                    <Text style={styles.refDesc}>{r.description}</Text>
+                  </View>
+                  <Ionicons name={on ? 'checkbox' : 'square-outline'} size={24} color={on ? GREEN : '#B8A671'} />
+                </TouchableOpacity>
+              );
+            })}
+          </>
+        )}
+
+        {/* ---- Part 4: review ---- */}
+        {part === 3 && (
+          <View style={styles.detailsCard}>
+            {[
+              ['Classes', selectedClassNames()],
+              ['Title', title.trim()],
+              ['Type', tableSettingType === 'table_setting' ? 'Table Setting' : 'Napkin Folding'],
+              ['Mode', questMode === 'group' ? 'Group' : 'Individual'],
+              ['Starts', fmtDate(startDate, 'Right away')],
+              ['Due', fmtDate(dueDate, 'No due date')],
+              ['Steps', `${steps.length} (${steps.reduce((n, s) => n + s.checklist.length, 0)} checklist items)`],
+              ['Sample setups', refLabels.length > 0 ? refLabels.join(', ') : 'None shown'],
+            ].map(([k, v]) => (
+              <View key={k} style={styles.reviewRow}>
+                <Text style={styles.reviewKey}>{k}</Text>
+                <Text style={styles.reviewVal}>{v}</Text>
+              </View>
+            ))}
           </View>
-        ))}
-
-        <TouchableOpacity style={styles.addStepButton} onPress={openAddStepModal}>
-          <Text style={styles.addStepButtonText}>Add another step</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.publishButton} onPress={handlePublishQuest} disabled={isSaving}>
-          {isSaving ? <ActivityIndicator color="#fff" /> : <Text style={styles.publishButtonText}>Publish Quest</Text>}
-        </TouchableOpacity>
+        )}
       </ScrollView>
       </KeyboardSafe>
+
+      <View style={styles.bottomBar}>
+        <TouchableOpacity style={styles.backBtn} onPress={goBack} disabled={isSaving}>
+          <Text style={styles.backBtnText}>{part === 0 ? 'Cancel' : 'Back'}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.nextBtn} onPress={isLast ? handlePublishQuest : goNext} disabled={isSaving}>
+          {isSaving ? <ActivityIndicator color="#fff" /> : <Text style={styles.nextBtnText}>{isLast ? 'Publish Quest' : 'Next'}</Text>}
+        </TouchableOpacity>
+      </View>
 
       {/* ---- Multi-select class picker modal ---- */}
       <Modal visible={classPickerVisible} transparent animationType="slide" onRequestClose={() => setClassPickerVisible(false)}>
@@ -661,6 +756,27 @@ const styles = StyleSheet.create({
   addStepButton: { borderWidth: 1.5, borderColor: '#B8A671', borderStyle: 'dashed', borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 4, marginBottom: 20 },
   addStepButtonText: { color: T('#8A6A2A'), fontWeight: '700' },
 
+  progressWrap: { marginTop: 14 },
+  progressRow: { flexDirection: 'row', gap: 6 },
+  progressSeg: { flex: 1, height: 6, borderRadius: 3, backgroundColor: 'rgba(58,43,26,0.15)' },
+  progressSegOn: { backgroundColor: ORANGE },
+  progressLabel: { fontSize: 12, fontWeight: '800', color: BROWN, marginTop: 8 },
+  partTitle: { fontSize: 20, fontWeight: '900', color: BROWN },
+  partHint: { fontSize: 12, color: T('#8A6A2A'), marginTop: 4, marginBottom: 14, lineHeight: 18 },
+  bottomBar: { flexDirection: 'row', gap: 10, padding: 16, paddingBottom: 24, backgroundColor: CREAM, borderTopWidth: 1, borderTopColor: 'rgba(58,43,26,0.1)' },
+  backBtn: { flex: 1, borderWidth: 1.5, borderColor: BROWN, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
+  backBtnText: { color: BROWN, fontWeight: '800', fontSize: 15 },
+  nextBtn: { flex: 2, backgroundColor: ORANGE, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
+  nextBtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
+  refCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 14, borderWidth: 1.5, borderColor: T('#EADEC9'), padding: 12, marginBottom: 10 },
+  refCardOn: { borderColor: GREEN, backgroundColor: '#F0FDF4' },
+  refThumb: { width: 110, height: 96, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  refName: { fontSize: 13, fontWeight: '800', color: BROWN },
+  refDesc: { fontSize: 11, color: T('#8A6A2A'), marginTop: 3, lineHeight: 16 },
+  refNone: { fontSize: 11, color: T('#8A6A2A'), fontStyle: 'italic', marginBottom: 14, lineHeight: 16 },
+  reviewRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(58,43,26,0.08)' },
+  reviewKey: { fontSize: 12, color: T('#8A6A2A'), fontWeight: '700' },
+  reviewVal: { fontSize: 13, color: BROWN, fontWeight: '700', flex: 1, textAlign: 'right' },
   publishButton: { backgroundColor: ORANGE, borderRadius: 14, paddingVertical: 16, alignItems: 'center' },
   publishButtonText: { color: '#fff', fontWeight: '800', fontSize: 16 },
 

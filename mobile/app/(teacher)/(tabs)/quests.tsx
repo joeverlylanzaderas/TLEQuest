@@ -25,6 +25,14 @@ const ORANGE = T('#EA580C');
 
 const CLASS_BADGE_COLORS = ['#93C5FD', '#86EFAC', '#FDE68A', '#FCA5A5', '#C4B5FD'];
 
+type SortKey = 'newest' | 'oldest' | 'title' | 'due';
+const SORT_OPTIONS: { key: SortKey; label: string }[] = [
+  { key: 'newest', label: 'Newest first' },
+  { key: 'oldest', label: 'Oldest first' },
+  { key: 'title', label: 'Title A to Z' },
+  { key: 'due', label: 'Due soonest' },
+];
+
 interface QuestDates {
   assigned: string | null;
   due: string | null;
@@ -43,6 +51,10 @@ export default function TeacherQuestLibrary() {
 
   // ---- Class filter — null means "All" ----
   const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
+
+  // ---- Sort: newest quest first by default ----
+  const [sortKey, setSortKey] = useState<SortKey>('newest');
+  const [sortOpen, setSortOpen] = useState(false);
 
   async function loadAll() {
     setError('');
@@ -110,9 +122,23 @@ export default function TeacherQuestLibrary() {
 
 
   // ---- Apply the class filter before rendering ----
-  const visibleQuests = selectedClassId === null
+  const filteredQuests = selectedClassId === null
     ? quests
     : quests.filter((q) => q.classes.includes(selectedClassId));
+
+  const createdTime = (q: Quest) => new Date(q.created_at).getTime();
+  const visibleQuests = [...filteredQuests].sort((a, b) => {
+    if (sortKey === 'oldest') return createdTime(a) - createdTime(b) || a.id - b.id;
+    if (sortKey === 'title') return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+    if (sortKey === 'due') {
+      // quests with no due date go last
+      const da = questDates[a.id]?.due ? new Date(questDates[a.id]!.due as string).getTime() : Infinity;
+      const db = questDates[b.id]?.due ? new Date(questDates[b.id]!.due as string).getTime() : Infinity;
+      return da === db ? createdTime(b) - createdTime(a) : da - db;
+    }
+    return createdTime(b) - createdTime(a) || b.id - a.id; // newest first
+  });
+  const sortLabel = SORT_OPTIONS.find((o) => o.key === sortKey)!.label;
 
   return (
     <View style={styles.screen}>
@@ -168,6 +194,27 @@ export default function TeacherQuestLibrary() {
               );
             })}
           </ScrollView>
+        )}
+
+        {/* ---- Sort ---- */}
+        {quests.length > 1 && (
+          <View style={styles.sortWrap}>
+            <TouchableOpacity style={styles.sortButton} onPress={() => setSortOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Sort quests">
+              <Ionicons name="swap-vertical" size={14} color={BROWN} />
+              <Text style={styles.sortButtonText}>Sort: {sortLabel}</Text>
+              <Ionicons name={sortOpen ? 'chevron-up' : 'chevron-down'} size={14} color={BROWN} />
+            </TouchableOpacity>
+            {sortOpen && (
+              <View style={styles.sortMenu}>
+                {SORT_OPTIONS.map((o) => (
+                  <TouchableOpacity key={o.key} style={styles.sortItem} onPress={() => { setSortKey(o.key); setSortOpen(false); }}>
+                    <Text style={[styles.sortItemText, o.key === sortKey && { color: ORANGE }]}>{o.label}</Text>
+                    {o.key === sortKey ? <Ionicons name="checkmark" size={16} color={ORANGE} /> : null}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
         )}
 
         {isLoading ? (
@@ -246,6 +293,13 @@ const styles = StyleSheet.create({
   filterPillActive: { backgroundColor: ORANGE, borderColor: ORANGE },
   filterPillText: { fontSize: 12, fontWeight: '700', color: BROWN },
   filterPillTextActive: { color: '#fff' },
+
+  sortWrap: { marginBottom: 14, alignItems: 'flex-start' },
+  sortButton: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff', borderWidth: 1, borderColor: T('#EADEC9'), borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
+  sortButtonText: { fontSize: 12, fontWeight: '700', color: BROWN },
+  sortMenu: { alignSelf: 'stretch', backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: T('#EADEC9'), marginTop: 6, paddingVertical: 4 },
+  sortItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 10 },
+  sortItemText: { fontSize: 13, fontWeight: '700', color: BROWN },
 
   questCard: { backgroundColor: '#fff', borderRadius: 18, padding: 14, marginBottom: 12 },
   cover: { width: '100%', aspectRatio: 16 / 7, borderRadius: 12, marginBottom: 12 },

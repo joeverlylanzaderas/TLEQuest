@@ -18,7 +18,7 @@ export interface QuestProgress {
   started_at: string | null;
   completed_at: string | null;
   step_completions: unknown[];
-  review_status: 'none' | 'waiting' | 'reviewed';
+  review_status: 'none' | 'waiting' | 'reviewed' | 'resubmit';
   teacher_feedback: string;
   teacher_rating: number | null;
   reviewed_at: string | null;
@@ -59,6 +59,7 @@ export interface ProgressStep {
 export interface QuestProgressDetail extends QuestProgress {
   quest_id: number;
   quest_description: string;
+  quest_reference_setups: string[]; // sample table settings the teacher chose (empty = none)
   due_date: string | null;
   group_name: string | null;
   is_group_leader: boolean;
