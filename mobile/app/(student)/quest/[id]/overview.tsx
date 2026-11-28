@@ -1,7 +1,7 @@
 // mobile/app/(student)/quest/[id]/overview.tsx
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, TouchableOpacity, ActivityIndicator,
+  View, Text, ScrollView, TouchableOpacity,
   RefreshControl, StyleSheet, Image, useWindowDimensions,
 } from 'react-native';
 import { T, HEADER_BG, HEADER_TEXT, activeTheme } from '../../../../src/theme/theme';
@@ -15,6 +15,7 @@ import { useCoachTarget, useScreenTour } from '../../../../src/components/CoachT
 import QuestCover from '../../../../src/components/QuestCover';
 import TableSettingReference, { ReferenceButton, FAMILIARIZE_SECONDS } from '../../../../src/components/TableSettingReference';
 import { FadeIn, PressableScale, AnimatedBar, Confetti } from '../../../../src/components/Motion';
+import BlockLoader from '../../../../src/components/BlockLoader';
 
 const GOLD = T('#F5B921');
 const OVERVIEW_BG = require('../../../../assets/images/overview-bg.png');
@@ -101,7 +102,7 @@ export default function QuestOverview() {
   if (isLoading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color={BROWN} />
+        <BlockLoader />
       </View>
     );
   }

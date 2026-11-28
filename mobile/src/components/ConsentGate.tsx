@@ -5,7 +5,7 @@
 //   - Works offline: an agreement made without internet is sent to the server later.
 //   - Declining logs the user out.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Modal, View, Text, Switch, TouchableOpacity, ActivityIndicator, ScrollView, StyleSheet } from 'react-native';
+import { Modal, View, Text, Switch, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
@@ -14,6 +14,7 @@ import { getConsent, acceptConsent } from '../api/accounts';
 import { readLocalConsent, writeLocalConsent } from '../utils/consentStore';
 import { POLICY_VERSION, APP_NAME } from '../legal/legalContent';
 import { LegalReader, LegalTab } from './LegalDocs';
+import BlockLoader from './BlockLoader';
 
 const PAGE = T('#F5EDD8');
 const BROWN = T('#5C2C16');
@@ -88,7 +89,7 @@ export default function ConsentGate({ children }: { children: React.ReactNode })
 
   return (
     <View style={styles.blank}>
-      {status === 'checking' ? <ActivityIndicator color={BROWN} /> : null}
+      {status === 'checking' ? <BlockLoader /> : null}
       <Modal visible={status === 'needed'} animationType="fade" onRequestClose={() => {}}>
         {reading ? (
           <LegalReader initialTab={reading} onClose={() => setReading(null)} closeLabel="Back" />

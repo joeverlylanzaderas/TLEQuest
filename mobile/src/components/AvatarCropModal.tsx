@@ -10,6 +10,7 @@ import {
   ActivityIndicator, useWindowDimensions, GestureResponderEvent,
 } from 'react-native';
 import * as ImageManipulator from 'expo-image-manipulator';
+import BlockLoader from './BlockLoader';
 
 const ORANGE = '#F26B1D';
 const MAX_ZOOM = 4;
@@ -153,7 +154,7 @@ export default function AvatarCropModal({ visible, uri, onCancel, onDone }: Prop
               resizeMode="stretch"
             />
           ) : (
-            <ActivityIndicator color="#fff" />
+            <BlockLoader size={14} label={null} />
           )}
           <View pointerEvents="none" style={[styles.circle, { borderRadius: box / 2 }]} />
         </View>

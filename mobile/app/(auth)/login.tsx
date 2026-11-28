@@ -23,6 +23,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
 import { AnimatedLogo } from '../../src/components/AnimatedLogo';
+import BlockRowLoader from '../../src/components/BlockRowLoader';
 import { LegalLinks } from '../../src/components/LegalDocs';
 import { splashBus, useSplashState } from '../../src/splash/splashBus';
 
@@ -45,7 +46,7 @@ const INK = '#14161A';          // labels and body text
 const FIELD_BG = '#C8BFBD';     // grey-mauve pill
 const FIELD_PLACEHOLDER = '#7A706E';
 const FOCUS_NAVY = '#1A1160';   // focused field border
-const BUTTON_BG = '#18303d';    // dark slate button
+const BUTTON_BG = '#1D292C';    // dark slate button
 const BUTTON_TEXT = '#F2B84B';  // yellow from the logo
 const LINK_ORANGE = '#F59A4B';
 const ERROR_RED = '#B3261E';
@@ -78,11 +79,11 @@ export default function LoginScreen() {
   );
   const logoHeight = Math.round(logoWidth / LOGO_RATIO);
 
-  // --- ZOOMED ART ADJUSTMENTS ---
-  // Increased height from 0.32 to 0.45 to zoom/enlarge the graphic
+  // The table drawing sits at the bottom, behind the Login button. With the keyboard open it is hidden, so the fields have room.
   const artHeight = Math.round(Math.min(width / ART_RATIO, height * 0.45));
-  const showArt = height >= 560;
-  const artVisible = showArt && !keyboardVisible;
+  const artVisible = height >= 560 && !keyboardVisible;
+  // Size of the bouncing blocks under the logo (about 5% of the screen width)
+  const loaderSize = Math.round(Math.max(18, Math.min(contentWidth * 0.055, 28)));
 
   // ---- Animations ----
   // the logo itself is handed over from the splash screen, so it needs no entrance of its own
@@ -242,13 +243,11 @@ export default function LoginScreen() {
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
 
-      {/* --- ZOOMED ART ADJUSTMENTS --- */}
       {artVisible ? (
         <Animated.View pointerEvents="none" style={[styles.artWrap, { opacity: artAnim }]}>
           <Image
             source={TABLE_ART}
             style={{ width, height: artHeight }}
-            // Changed to cover to maintain aspect ratio while zooming/filling width
             resizeMode="cover"
             accessibilityElementsHidden
             importantForAccessibility="no"
@@ -265,7 +264,7 @@ export default function LoginScreen() {
           contentContainerStyle={[
             styles.scrollContent,
             {
-              // Adjusted padding bottom to account for zoomed art
+              // keeps room for the table drawing under the Login button
               paddingBottom: Math.max(insets.bottom, 16) + (artVisible ? artHeight * 0.4 : 16),
             },
           ]}
@@ -296,6 +295,11 @@ export default function LoginScreen() {
                 </Animated.View>
               </View>
             </Animated.View>
+
+            {/* bouncing blocks: they keep looping, one after another */}
+            <View style={styles.loaderWrap}>
+              <BlockRowLoader size={loaderSize} />
+            </View>
 
             {/* FIELDS */}
             <Animated.View style={[styles.fieldsArea, fieldsStyle]}>
@@ -462,7 +466,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     // --- LOGO ADJUSTMENTS ---
     marginTop: 16,
-    marginBottom: 30,
+    marginBottom: 14,
+  },
+  loaderWrap: {
+    alignItems: 'center',
+    marginBottom: 26,
   },
   fieldsArea: {
     width: '100%',

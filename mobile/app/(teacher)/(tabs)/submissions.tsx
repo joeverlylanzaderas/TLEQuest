@@ -1,7 +1,7 @@
 // mobile/app/(teacher)/(tabs)/submissions.tsx
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  View, Text, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl,
+  View, Text, ScrollView, TouchableOpacity, RefreshControl,
   StyleSheet, TextInput, Modal,
 } from 'react-native';
 import { T, HEADER_BG, HEADER_TEXT, activeTheme } from '../../../src/theme/theme';
@@ -17,6 +17,7 @@ import { FadeIn, PressableScale } from '../../../src/components/Motion';
 import { NAV_CLEARANCE } from '../../../src/components/FloatingTabBar';
 import { useCoachTarget, useScreenTour } from '../../../src/components/CoachTour';
 import CachedImage from '../../../src/components/CachedImage';
+import BlockLoader from '../../../src/components/BlockLoader';
 
 const GOLD = T('#F5B921');
 const CREAM = T('#F5EDD8');
@@ -173,7 +174,7 @@ export default function TeacherSubmissions() {
 
       {isLoading ? (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color={BROWN} />
+          <BlockLoader />
         </View>
       ) : (
         <ScrollView

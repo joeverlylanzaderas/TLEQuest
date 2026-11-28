@@ -27,6 +27,7 @@ import { GuidedTourRow } from '../../../src/components/CoachTour';
 import { LegalRow } from '../../../src/components/LegalDocs';
 import { FadeIn, PressableScale, CountUp, Pop } from '../../../src/components/Motion';
 import { NAV_CLEARANCE } from '../../../src/components/FloatingTabBar';
+import BlockLoader from '../../../src/components/BlockLoader';
 
 const CREAM = T('#F2E4C4');
 const FIELD_BG = '#F7EBD0';
@@ -288,7 +289,7 @@ export default function StudentProfile() {
               </TouchableOpacity>
             </>
           ) : (
-            <ActivityIndicator size="large" color={BROWN} />
+            <BlockLoader />
           )}
         </View>
       </SafeAreaView>

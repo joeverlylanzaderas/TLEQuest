@@ -8,7 +8,6 @@ import {
   Text,
   SectionList,
   TouchableOpacity,
-  ActivityIndicator,
   RefreshControl,
   StyleSheet,
 } from 'react-native';
@@ -24,6 +23,7 @@ import {
 } from '../api/notifications';
 import { getMyProgress } from '../api/assignments';
 import { Notification } from '../types/notifications';
+import BlockLoader from './BlockLoader';
 
 const PAGE = T('#F5EDD8');
 const INK = T('#3A2B1A');
@@ -164,7 +164,7 @@ export default function NotificationsScreen() {
   if (isLoading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" />
+        <BlockLoader />
       </View>
     );
   }

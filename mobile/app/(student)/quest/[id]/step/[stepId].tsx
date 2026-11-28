@@ -14,6 +14,7 @@ import { QuestProgressDetail } from '../../../../../src/types/assignments';
 import SubmitOutputCard from '../../../../../src/components/SubmitOutputCard';
 import { useCoachTarget, useScreenTour } from '../../../../../src/components/CoachTour';
 import { AnimatedBar, Pop, PressableScale, Confetti, motionReduced } from '../../../../../src/components/Motion';
+import BlockLoader from '../../../../../src/components/BlockLoader';
 
 const GOLD = T('#F5B921');
 const BROWN = T('#5C2C16');
@@ -231,7 +232,7 @@ export default function QuestStepScreen() {
   if (isLoading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color={BROWN} />
+        <BlockLoader />
       </View>
     );
   }

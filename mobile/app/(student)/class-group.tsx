@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, Image, ScrollView, TouchableOpacity, Modal, StyleSheet,
-  ActivityIndicator, RefreshControl,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -17,6 +17,7 @@ import { refreshClasses, selectClass, useClassScope } from '../../src/utils/sele
 import { Avatar, prefetchAvatars } from '../../src/components/Avatar';
 import { FadeIn, PressableScale, Pop } from '../../src/components/Motion';
 import { TOP_GAP } from '../../src/theme/layout';
+import BlockLoader from '../../src/components/BlockLoader';
 
 const PAGE = T('#F5EDD8');
 const BROWN = T('#5C2C16');
@@ -133,7 +134,7 @@ export default function ClassAndGroupScreen() {
       </View>
 
       {isLoading ? (
-        <View style={styles.centered}><ActivityIndicator size="large" color={BROWN} /></View>
+        <View style={styles.centered}><BlockLoader /></View>
       ) : (
         <ScrollView
           contentContainerStyle={styles.content}

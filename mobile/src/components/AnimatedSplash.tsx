@@ -16,7 +16,7 @@ const LOGO = require('../../assets/images/tlequest-logo3.png');
 const logoSrc = Image.resolveAssetSource(LOGO);
 const LOGO_RATIO = logoSrc?.width && logoSrc?.height ? logoSrc.width / logoSrc.height : 1.306;
 
-const BG = '#faf6e8';        // same as the login screen background
+const BG = '#faf6e8';      // same as the login screen background
 const MIN_SHOW_MS = 1700;    // the drop-in gets to finish before the glide starts
 const WAIT_RECT_MS = 1200;   // how long to wait for the login screen to say where its logo is
 const GLIDE_MS = 900;

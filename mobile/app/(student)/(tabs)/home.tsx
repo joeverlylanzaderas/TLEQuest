@@ -38,6 +38,7 @@ import { FadeIn, PressableScale, AnimatedBar, CountUp, Pop, motionReduced } from
 import { useAuth } from '../../../src/context/AuthContext';
 import { refreshClasses, inSelectedClass, useClassScope, selectClass } from '../../../src/utils/selectedClass';
 import { NAV_CLEARANCE } from '../../../src/components/FloatingTabBar';
+import BlockLoader from '../../../src/components/BlockLoader';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -59,7 +60,7 @@ const BG_GRADIENT: [string, string, string] =
     ? ['#A9D6FF', '#FFF2BE', '#BDEFE8']
     : ['#FFC8DD', '#FFF1B6', '#B8F0E6'];
 const STAT_COLORS = ['#FFD23F', activeTheme === 'school' ? '#7FB5FF' : '#FF7AA8', '#34D1BF'];
-const QUEST_CARD_COLORS = ['#C2185B', '#49261D', '#0B7F8C', '#0F414A', '#000F6E']; // raspberry, teal, rosewood, midnight blue, sapphire, #500500
+const QUEST_CARD_COLORS = ['#C2185B', '#0B7F8C', '#500500', '#0F414A', '#000F6E']; // raspberry, teal, rosewood, midnight blue, sapphire
 
 /** Pulsing wrapper for the quest cards: a clear, rhythmic "heartbeat" scale (no glow). Native driver only. */
 function PulseCard({ width, children }: { width: number; children: React.ReactNode }) {
@@ -205,6 +206,8 @@ export default function StudentHome() {
   const [groupExpanded, setGroupExpanded] = useState(false);
 
   // Grand entrance animations when opening / focusing the Home screen
+  const headerScroll = useRef(new Animated.Value(0)).current; // collapses the header while scrolling down
+  const [headerH, setHeaderH] = useState(150); // full height of the floating header, so the content starts below it
   const stageAnim = useRef(new Animated.Value(0)).current;
   const hudAnim = useRef(new Animated.Value(0)).current;
   const squadAnim = useRef(new Animated.Value(0)).current;
@@ -439,7 +442,7 @@ export default function StudentHome() {
   if (isLoading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" />
+        <BlockLoader />
       </View>
     );
   }
@@ -519,7 +522,7 @@ export default function StudentHome() {
       {/* Golden stage light sweep on screen open */}
       <Animated.View pointerEvents="none" style={[styles.lightSweep, sweepStyle]} />
 
-      <AppHeader role="student">
+      <AppHeader role="student" scrollY={headerScroll} onExpandedHeight={setHeaderH}>
         {scope.classes.length > 0 && (
           <ScrollView
             horizontal
@@ -553,8 +556,10 @@ export default function StudentHome() {
 
       <ScrollView
         style={[styles.container, { paddingHorizontal: horizontalPad }]}
-        contentContainerStyle={{ paddingBottom: NAV_CLEARANCE }}
-        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} tintColor={BROWN} />}
+        contentContainerStyle={{ paddingTop: headerH, paddingBottom: NAV_CLEARANCE }}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: headerScroll } } }], { useNativeDriver: false })}
+        scrollEventThrottle={16}
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} tintColor={BROWN} progressViewOffset={headerH} />}
       >
         {error ? <Text style={styles.error}>{error}</Text> : null}
 

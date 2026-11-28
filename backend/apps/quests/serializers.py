@@ -76,7 +76,7 @@ class QuestCreateUpdateSerializer(serializers.ModelSerializer):
 
 
 class QuestStepCreateUpdateSerializer(serializers.ModelSerializer):
-    # Optional: set what the step awards. Left out = unchanged; 0 / "" = remove it.
+    # Optional: set what the step awards. 
     points = serializers.IntegerField(required=False, min_value=0, max_value=1000, write_only=True)
     badge_name = serializers.CharField(required=False, allow_blank=True, max_length=80, write_only=True)
 

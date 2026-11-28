@@ -30,6 +30,7 @@ import { TOP_GAP } from '../../src/theme/layout';
 import AppHeader from '../../src/components/AppHeader';
 import { useCoachTarget, useScreenTour } from '../../src/components/CoachTour';
 import { NAV_CLEARANCE } from '../../src/components/FloatingTabBar';
+import BlockLoader from '../../src/components/BlockLoader';
 
 const CREAM = T('#F5EDD8');
 const CARD_BG = T('#F5B921');
@@ -238,7 +239,7 @@ export function ManageClassesScreen({ asTab = false }: { asTab?: boolean }) {
         <Text style={styles.sectionLabel}>TAP A CLASS TO SEE ITS STUDENTS</Text>
 
         {isLoading ? (
-          <ActivityIndicator size="large" color={BROWN} style={{ marginTop: 20 }} />
+          <View style={{ marginTop: 20 }}><BlockLoader /></View>
         ) : classes.length === 0 ? (
           <Text style={styles.emptyText}>No classes yet — create one above to get started.</Text>
         ) : (

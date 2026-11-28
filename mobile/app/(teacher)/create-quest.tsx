@@ -22,6 +22,7 @@ import { REFERENCE_SETUPS } from '../../src/constants/referenceSetups';
 import { TableSettingDiagram } from '../../src/components/TableSettingReference';
 import DatePickerField from '../../src/components/DatePickerField';
 import { startOfDay, startOfDayISO, endOfDayISO } from '../../src/utils/dates';
+import BlockLoader from '../../src/components/BlockLoader';
 
 const CREAM = T('#F2E4C4');
 const BROWN = T('#3A2B1A');
@@ -407,7 +408,7 @@ export default function CreateQuestScreen() {
   if (isLoadingClasses) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color={BROWN} />
+        <BlockLoader />
       </View>
     );
   }

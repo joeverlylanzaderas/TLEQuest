@@ -19,6 +19,7 @@ import { StudentReward } from '../../../src/types/rewards';
 import { getMediaUrl } from '../../../src/utils/media';
 import SubmitOutputCard from '../../../src/components/SubmitOutputCard';
 import { NAV_CLEARANCE } from '../../../src/components/FloatingTabBar';
+import BlockLoader from '../../../src/components/BlockLoader';
 
 const GOLD = T('#F5B921');
 const CREAM = T('#F5EDD8');
@@ -63,7 +64,7 @@ export default function StudentProgress() {
       // who still needs to submit the output can do it from here.
       const current =
         list.find((x) => !x.completed_at && x.percent_complete < 100) ??
-        list.find((x) => x.completed_at && x.review_status === 'none') ??
+        list.find((x) => x.completed_at && (x.review_status === 'none' || x.review_status === 'resubmit')) ??
         null;
       if (!current) {
         setProgress(null);
@@ -196,7 +197,7 @@ export default function StudentProgress() {
 
       {isLoading ? (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color={BROWN} />
+          <BlockLoader />
         </View>
       ) : (
         <ScrollView

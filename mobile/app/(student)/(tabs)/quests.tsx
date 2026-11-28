@@ -1,8 +1,7 @@
 // mobile/app/(student)/(tabs)/quests.tsx
 import React, { useCallback, useState } from 'react';
 import {
-  View, Text, ScrollView, TouchableOpacity, ActivityIndicator,
-  RefreshControl, StyleSheet, Image,
+  View, Text, ScrollView, TouchableOpacity, RefreshControl, StyleSheet, Image,
 } from 'react-native';
 import { T } from '../../../src/theme/theme';
 import { useRouter } from 'expo-router';
@@ -18,6 +17,7 @@ import { getMyProgress } from '../../../src/api/assignments';
 import { QuestProgress } from '../../../src/types/assignments';
 import { NAV_CLEARANCE } from '../../../src/components/FloatingTabBar';
 import { QUEST_MAP_ENABLED } from '../../../src/config/features';
+import BlockLoader from '../../../src/components/BlockLoader';
 
 // EXPERIMENTAL map view. Needs react-native-svg (development build), so it is only loaded when the flag is on,
 // and if anything about it fails the screen falls back to the normal list.
@@ -140,7 +140,7 @@ export default function StudentQuests() {
 
       {isLoading ? (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color={BROWN} />
+          <BlockLoader />
         </View>
       ) : showMap && QuestMapView ? (
         // the map runs underneath the header's rounded corners, so there is no gap between them

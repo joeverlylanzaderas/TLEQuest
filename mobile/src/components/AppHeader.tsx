@@ -4,7 +4,7 @@
 // only has to render <AppHeader role="student" /> or <AppHeader role="teacher" />.
 import { HEADER_BG, HEADER_TEXT, activeTheme } from '../theme/theme';
 import React, { useCallback, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { Image } from 'expo-image'; // keeps the avatar on the phone's disk, so it loads instantly next time
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
@@ -33,15 +33,34 @@ interface Props {
   subtitle?: string;
   /** Extra content shown inside the gold header, under the welcome row. */
   children?: React.ReactNode;
+  /**
+   * Optional scroll position (px) of the screen under the header. When given, the header shrinks smoothly while the
+   * screen scrolls down, leaving only the avatar, the section name and the bell, and expands again at the top.
+   */
+  scrollY?: Animated.Value;
+  /**
+   * With scrollY the header floats over the screen (so shrinking it never moves the content). The screen should pad
+   * its content by this height; it is reported each time the header is laid out while fully expanded.
+   */
+  onExpandedHeight?: (height: number) => void;
 }
 
-export default function AppHeader({ role, subtitle, children }: Props) {
+const COLLAPSE_AT = 90; // px of scrolling for the header to be fully collapsed
+
+export default function AppHeader({ role, subtitle, children, scrollY, onExpandedHeight }: Props) {
   const router = useRouter();
   const target = useCoachTarget(); // lets the guided tour light up the avatar and the bell
   const scope = useClassScope();
   const [profile, setProfile] = useState<FullUser | null>(getCachedProfile() ?? (cache?.role === role ? cache.profile : null));
   const [className, setClassName] = useState(cache?.role === role ? cache.className : '');
   const [unread, setUnread] = useState(0);
+  const [kidsH, setKidsH] = useState<number | null>(null); // natural height of the children (class chips), measured once
+  const yRef = React.useRef(0); // current scroll position, to know whether a layout happened while expanded
+  React.useEffect(() => {
+    if (!scrollY) return;
+    const id = scrollY.addListener(({ value }) => { yRef.current = value; });
+    return () => scrollY.removeListener(id);
+  }, [scrollY]);
 
   // Cold start: show the copy saved on the phone while the server answers
   React.useEffect(() => {
@@ -82,9 +101,37 @@ export default function AppHeader({ role, subtitle, children }: Props) {
     ? "Teacher's Portal"
     : scope.loaded ? selectedClassName(scope) : className || '');
 
+  // 0 = full header, 1 = collapsed
+  const t = scrollY
+    ? scrollY.interpolate({ inputRange: [0, COLLAPSE_AT], outputRange: [0, 1], extrapolate: 'clamp' })
+    : null;
+  const headerAnim = t
+    ? { paddingTop: t.interpolate({ inputRange: [0, 1], outputRange: [50, 42] }), paddingBottom: t.interpolate({ inputRange: [0, 1], outputRange: [20, 12] }) }
+    : null;
+  const rowAnim = t && children ? { marginBottom: t.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) } : null;
+  // Only the small lines collapse. The name, the section and the bell never move sideways, so nothing reflows.
+  const smallLineAnim = (h: number) =>
+    t
+      ? {
+          height: t.interpolate({ inputRange: [0, 1], outputRange: [h, 0] }),
+          opacity: t.interpolate({ inputRange: [0, 0.6], outputRange: [1, 0], extrapolate: 'clamp' }),
+          overflow: 'hidden' as const,
+        }
+      : null;
+  const kidsAnim = t && kidsH != null
+    ? {
+        height: t.interpolate({ inputRange: [0, 1], outputRange: [kidsH, 0] }),
+        opacity: t.interpolate({ inputRange: [0, 0.6], outputRange: [1, 0], extrapolate: 'clamp' }),
+        overflow: 'hidden' as const,
+      }
+    : null;
+
   return (
-    <View style={styles.header}>
-      <View style={[styles.row, children ? { marginBottom: 14 } : null]}>
+    <Animated.View
+      style={[styles.header, t ? styles.headerFloating : null, headerAnim]}
+      onLayout={t ? (e) => { if (yRef.current <= 1) onExpandedHeight?.(e.nativeEvent.layout.height); } : undefined}
+    >
+      <Animated.View style={[styles.row, children ? { marginBottom: 14 } : null, rowAnim]}>
         {/* The avatar shows the picture (or first letter) and opens Profile / Settings (student: Profile tab, teacher: Settings) */}
         <View {...target('header-avatar')}>
         <TouchableOpacity
@@ -113,11 +160,19 @@ export default function AppHeader({ role, subtitle, children }: Props) {
         </TouchableOpacity>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.welcomeSmall}>Welcome back,</Text>
+          {t ? (
+            <Animated.View style={smallLineAnim(15)}><Text style={styles.welcomeSmall} numberOfLines={1}>Welcome back,</Text></Animated.View>
+          ) : (
+            <Text style={styles.welcomeSmall}>Welcome back,</Text>
+          )}
           <Text style={styles.welcomeName} numberOfLines={1}>{displayName ? `${displayName}!` : ' '}</Text>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
-          <Text style={styles.dateText}>{today}</Text>
+          {t ? (
+            <Animated.View style={smallLineAnim(15)}><Text style={styles.dateText} numberOfLines={1}>{today}</Text></Animated.View>
+          ) : (
+            <Text style={styles.dateText}>{today}</Text>
+          )}
           <Text style={styles.subText} numberOfLines={1}>{sub}</Text>
         </View>
         <View {...target('header-bell')} style={{ marginLeft: 10 }}>
@@ -129,9 +184,15 @@ export default function AppHeader({ role, subtitle, children }: Props) {
           {unread > 0 && <View style={styles.bellDot} />}
         </TouchableOpacity>
         </View>
-      </View>
-      {children}
-    </View>
+      </Animated.View>
+      {t && children ? (
+        <Animated.View style={kidsAnim}>
+          <View onLayout={(e) => { if (kidsH == null) setKidsH(e.nativeEvent.layout.height); }}>{children}</View>
+        </Animated.View>
+      ) : (
+        children
+      )}
+    </Animated.View>
   );
 }
 
@@ -141,6 +202,7 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 28, borderBottomRightRadius: 28,
     borderWidth: 1.5, borderTopWidth: 0, borderColor: DARK,
   },
+  headerFloating: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
   row: { flexDirection: 'row', alignItems: 'center' },
     avatarCircle: { width: 44, height: 44, borderRadius: 22, backgroundColor: activeTheme === 'school' ? '#FFFFFF' : '#FFE08A', borderWidth: 1.5, borderColor: DARK, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
     avatarImg: { width: 44, height: 44, borderRadius: 22, marginRight: 12, borderWidth: 1.5, borderColor: DARK },

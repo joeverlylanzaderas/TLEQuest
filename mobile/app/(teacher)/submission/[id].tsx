@@ -16,6 +16,7 @@ import { CONFIDENCE_THRESHOLD } from '../../../src/ml/classifier';
 import { useToast } from '../../../src/components/Toast';
 import { FadeIn, PressableScale } from '../../../src/components/Motion';
 import { useCoachTarget, useScreenTour } from '../../../src/components/CoachTour';
+import BlockLoader from '../../../src/components/BlockLoader';
 
 const GOLD = T('#F5B921');
 const CREAM = T('#F5EDD8');
@@ -132,7 +133,7 @@ export default function SubmissionReview() {
   if (isLoading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color={BROWN} />
+        <BlockLoader />
       </View>
     );
   }
@@ -222,7 +223,7 @@ export default function SubmissionReview() {
                   : downgraded
                     ? `The AI leaned toward Accepted but was below the ${thresholdPct}% it needs, so it was sent for review.`
                     : accepted
-                      ? `The AI is at least ${thresholdPct}% sure the photo looks correct. It is only a first check. Your judgment is the final decision.`
+                      ? `The AI is ${confidence}% sure the photo looks correct. It needs at least ${thresholdPct}% to say Accepted. It is only a first check. Your judgment is the final decision.`
                       : 'The AI thinks the photo needs a closer look. It is only a first check. Your judgment is the final decision.'}
               </Text>
             </View>

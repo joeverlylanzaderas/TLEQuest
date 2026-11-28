@@ -33,6 +33,7 @@ import { HowItWorksRow } from '../../../src/components/HowItWorks';
 import { GuidedTourRow } from '../../../src/components/CoachTour';
 import { LegalRow } from '../../../src/components/LegalDocs';
 import { NAV_CLEARANCE } from '../../../src/components/FloatingTabBar';
+import BlockLoader from '../../../src/components/BlockLoader';
 
 // ============================================================================
 // COLOR PALETTE — same as login/student profile, so the app feels consistent.
@@ -228,7 +229,7 @@ export default function TeacherSettings() {
               </TouchableOpacity>
             </>
           ) : (
-            <ActivityIndicator size="large" color={BROWN} />
+            <BlockLoader />
           )}
         </View>
       </SafeAreaView>

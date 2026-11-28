@@ -1,9 +1,10 @@
 // mobile/src/components/ThemePicker.tsx
 // Two theme cards. Used in the student Profile and the teacher Settings screen.
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Modal, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Modal } from 'react-native';
 import { T, activeTheme, saveTheme, ThemeKey } from '../theme/theme';
 import { reloadApp } from '../theme/reload';
+import BlockLoader from './BlockLoader';
 
 const OPTIONS: { key: ThemeKey; name: string; header: string; page: string; button: string; buttonText: string }[] = [
   { key: 'default', name: 'TLEQuest Default', header: '#F5B921', page: '#F5EDD8', button: '#EA580C', buttonText: '#FFFFFF' },
@@ -34,7 +35,7 @@ export default function ThemePicker() {
           <View style={[styles.cover, { backgroundColor: applyingOption.page }]}>
             <View style={[styles.coverHeader, { backgroundColor: applyingOption.header }]} />
             <View style={styles.coverBody}>
-              <ActivityIndicator size="large" color={applyingOption.button} />
+              <BlockLoader label={null} />
               <Text style={[styles.coverText, { color: applyingOption.button }]}>Applying {applyingOption.name}…</Text>
             </View>
           </View>

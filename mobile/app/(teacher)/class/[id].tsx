@@ -24,6 +24,7 @@ import CachedImage from '../../../src/components/CachedImage';
 import { useToast } from '../../../src/components/Toast';
 import { FadeIn, PressableScale } from '../../../src/components/Motion';
 import { TOP_GAP } from '../../../src/theme/layout';
+import BlockLoader from '../../../src/components/BlockLoader';
 
 const CREAM = T('#F5EDD8');
 const CARD_BG = T('#F5B921');
@@ -261,7 +262,7 @@ export default function ClassOverview() {
     return (
       <SafeAreaView style={styles.screen}>
         <View style={styles.centerFill}>
-          <ActivityIndicator size="large" color={BROWN} />
+          <BlockLoader />
         </View>
       </SafeAreaView>
     );

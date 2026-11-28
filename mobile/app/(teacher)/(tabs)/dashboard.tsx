@@ -1,7 +1,7 @@
 // mobile/app/(teacher)/(tabs)/dashboard.tsx
 import React, { useCallback, useState } from 'react';
 import {
-  View, Text, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, StyleSheet,
+  View, Text, ScrollView, TouchableOpacity, RefreshControl, StyleSheet,
 } from 'react-native';
 import { T, activeTheme } from '../../../src/theme/theme';
 import { useRouter } from 'expo-router';
@@ -15,6 +15,7 @@ import AppHeader from '../../../src/components/AppHeader';
 import { useCoachTarget } from '../../../src/components/CoachTour';
 import { FadeIn, PressableScale, CountUp, Pop } from '../../../src/components/Motion';
 import { NAV_CLEARANCE } from '../../../src/components/FloatingTabBar';
+import BlockLoader from '../../../src/components/BlockLoader';
 
 const GOLD = T('#F5B921');
 const CREAM = T('#F5EDD8');
@@ -99,7 +100,7 @@ export default function TeacherDashboard() {
   if (isLoading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color={BROWN} />
+        <BlockLoader />
       </View>
     );
   }

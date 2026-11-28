@@ -1,6 +1,6 @@
 // mobile/app/(teacher)/(tabs)/quests.tsx
 import React, { useState, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { T, HEADER_BG, HEADER_TEXT, activeTheme } from '../../../src/theme/theme';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
@@ -15,6 +15,7 @@ import { useCoachTarget, useScreenTour } from '../../../src/components/CoachTour
 import { FadeIn, PressableScale } from '../../../src/components/Motion';
 import QuestCover from '../../../src/components/QuestCover';
 import { NAV_CLEARANCE } from '../../../src/components/FloatingTabBar';
+import BlockLoader from '../../../src/components/BlockLoader';
 
 const GOLD = T('#F5B921');
 const CREAM = T('#F5EDD8');
@@ -218,7 +219,7 @@ export default function TeacherQuestLibrary() {
         )}
 
         {isLoading ? (
-          <ActivityIndicator size="large" color={BROWN} style={{ marginTop: 20 }} />
+          <View style={{ marginTop: 20 }}><BlockLoader /></View>
         ) : visibleQuests.length === 0 ? (
           <Text style={styles.emptyText}>
             {quests.length === 0
