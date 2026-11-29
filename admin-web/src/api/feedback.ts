@@ -26,3 +26,8 @@ export async function downloadFeedbackCsv(role?: Role | ''): Promise<void> {
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+/** Deletes one response (for example a test review). */
+export async function deleteFeedbackResponse(id: number): Promise<void> {
+  await apiClient.delete(`/feedback/responses/${id}/`, { timeout: 20000 });
+}

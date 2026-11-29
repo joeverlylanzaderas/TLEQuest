@@ -4,11 +4,13 @@ from collections import Counter
 
 from django.db.models import Q
 from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.audit import log_action
 from apps.accounts.models import User
 from apps.accounts.permissions import IsAdmin
 from . import questions
@@ -185,6 +187,17 @@ class AdminResponsesView(APIView):
                 | Q(user__profile__last_name__icontains=q)
             )
         return Response(AppReviewReadSerializer(qs, many=True).data)
+
+
+class AdminResponseDetailView(APIView):
+    """DELETE one response (for example a test review). The tester can send a new one afterwards. The deletion is written to the audit log."""
+    permission_classes = [IsAdmin]
+
+    def delete(self, request, pk):
+        review = get_object_or_404(AppReview.objects.select_related("user"), pk=pk)
+        log_action(request, "feedback.delete", review.user, role=review.role, sus_score=review.sus_score)
+        review.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class AdminExportView(APIView):

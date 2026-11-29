@@ -19,6 +19,7 @@ export default function StudentLayout() {
         <Stack.Screen name="notifications" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="class-group" />
         <Stack.Screen name="join-class" />
+        <Stack.Screen name="review" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="quest/[id]/overview" />
         <Stack.Screen name="quest/[id]/step/[stepId]" />
       </Stack>

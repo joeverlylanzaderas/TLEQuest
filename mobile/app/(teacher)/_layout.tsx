@@ -13,6 +13,7 @@ export default function TeacherLayout() {
         <Stack.Screen name="create-quest" />
         <Stack.Screen name="manage-classes" />
         <Stack.Screen name="submissions-list" />
+        <Stack.Screen name="review" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="notifications" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="class/[id]" />
       </Stack>

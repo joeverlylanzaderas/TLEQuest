@@ -89,3 +89,15 @@ class FeedbackApiTests(TestCase):
         self.assertEqual(len(q["sus"]), 10)
         self.assertEqual(len(q["functionality"]), 12)
         self.assertIn("create_quest", [f["key"] for f in q["features"]])
+
+    def test_admin_can_delete_a_review(self):
+        self.c.force_authenticate(self.student)
+        self.c.post("/api/feedback/mine/", payload(), format="json")
+        rev = AppReview.objects.get(user=self.student)
+        self.assertEqual(self.c.delete(f"/api/feedback/responses/{rev.id}/").status_code, 403)  # not an admin
+        self.c.force_authenticate(self.admin)
+        self.assertEqual(self.c.delete(f"/api/feedback/responses/{rev.id}/").status_code, 204)
+        self.assertFalse(AppReview.objects.exists())
+        self.assertEqual(self.c.delete(f"/api/feedback/responses/{rev.id}/").status_code, 404)
+        self.c.force_authenticate(self.student)  # the tester can send a fresh review
+        self.assertEqual(self.c.post("/api/feedback/mine/", payload(), format="json").status_code, 201)

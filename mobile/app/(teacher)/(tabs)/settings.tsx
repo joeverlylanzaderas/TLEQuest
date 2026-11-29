@@ -28,6 +28,7 @@ import { thumbUrl } from '../../../src/utils/media';
 import { useToast } from '../../../src/components/Toast';
 import ThemePicker from '../../../src/components/ThemePicker';
 import ConfirmModal from '../../../src/components/ConfirmModal';
+import { ReviewAppRow, useReviewBeforeSignOut } from '../../../src/components/ReviewAppRow';
 import AvatarCropModal from '../../../src/components/AvatarCropModal';
 import { HowItWorksRow } from '../../../src/components/HowItWorks';
 import { GuidedTourRow } from '../../../src/components/CoachTour';
@@ -82,6 +83,7 @@ const EMPTY_FIELDS: EditableFields = {
 export default function TeacherSettings() {
   const toast = useToast();
   const { signOut } = useAuth();
+  const { signOutAfterReviewPrompt, reviewPrompt } = useReviewBeforeSignOut('teacher');
   const router = useRouter();
 
   const [profile, setProfile] = useState<FullUser | null>(getCachedProfile());
@@ -381,6 +383,7 @@ export default function TeacherSettings() {
           <HowItWorksRow role="teacher" />
           <GuidedTourRow />
           <LegalRow />
+          <ReviewAppRow role="teacher" />
         </View>
         </FadeIn>
 
@@ -391,9 +394,10 @@ export default function TeacherSettings() {
           onCancel={() => setShowSignOut(false)}
           onConfirm={() => {
             setShowSignOut(false);
-            signOut();
+            signOutAfterReviewPrompt();
           }}
         />
+        {reviewPrompt}
       </ScrollView>
     </SafeAreaView>
   );

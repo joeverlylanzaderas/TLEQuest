@@ -4,8 +4,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine, Cell,
 } from 'recharts';
-import { Download, RefreshCw, Star, X } from 'lucide-react';
-import { downloadFeedbackCsv, getFeedbackResponses, getFeedbackSummary } from '../api/feedback';
+import { Download, RefreshCw, Star, Trash2, X } from 'lucide-react';
+import { deleteFeedbackResponse, downloadFeedbackCsv, getFeedbackResponses, getFeedbackSummary } from '../api/feedback';
 import type { FeedbackResponse, FeedbackSummary, Role } from '../types/feedback';
 
 const PRIMARY = 'var(--t-5c2c16)';
@@ -136,7 +136,10 @@ export default function Feedback() {
         </>
       )}
 
-      {open && summary && <Detail r={open} s={summary} onClose={() => setOpen(null)} />}
+      {open && summary && (
+        <Detail r={open} s={summary} onClose={() => setOpen(null)}
+          onDelete={async () => { await deleteFeedbackResponse(open.id); setOpen(null); await load(); }} />
+      )}
     </div>
   );
 }
@@ -448,7 +451,10 @@ function Responses({ rows, onOpen }: { rows: FeedbackResponse[]; onOpen: (r: Fee
   );
 }
 
-function Detail({ r, s, onClose }: { r: FeedbackResponse; s: FeedbackSummary; onClose: () => void }) {
+function Detail({ r, s, onClose, onDelete }: { r: FeedbackResponse; s: FeedbackSummary; onClose: () => void; onDelete: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [delError, setDelError] = useState('');
   const labels: Record<string, string> = {};
   s.checklist[r.role].forEach((f) => { labels[f.key] = f.label; });
   const extraText: Record<string, string> = {};
@@ -497,6 +503,28 @@ function Detail({ r, s, onClose }: { r: FeedbackResponse; s: FeedbackSummary; on
         {COMMENT_COLS.map((c) => r[c.key].trim() ? (
           <div key={c.key}><h4 style={h4}>{c.title}</h4><p style={{ margin: 0, fontSize: 14, color: PRIMARY, whiteSpace: 'pre-wrap' }}>{r[c.key]}</p></div>
         ) : null)}
+
+        <div style={{ marginTop: 28, paddingTop: 16, borderTop: `1px solid ${GRID}` }}>
+          {!confirming ? (
+            <button onClick={() => setConfirming(true)} style={{ ...btn, color: '#DF1B39', background: 'none', border: '1px solid #F1B5BC', borderRadius: 10, padding: '9px 14px', cursor: 'pointer', fontWeight: 600 }}>
+              <Trash2 size={15} /> Delete this review
+            </button>
+          ) : (
+            <div style={{ background: '#FDF2F2', border: '1px solid #F8B4B4', borderRadius: 10, padding: 14 }}>
+              <p style={{ margin: '0 0 10px', fontSize: 13, color: '#8A1C2B' }}>
+                Delete the review of @{r.username}? It is removed from all scores and charts. This cannot be undone, but the tester can send a new review.
+              </p>
+              {delError && <p style={{ margin: '0 0 10px', fontSize: 13, color: '#DF1B39' }}>{delError}</p>}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button disabled={deleting} onClick={async () => { setDeleting(true); setDelError(''); try { await onDelete(); } catch { setDelError('Could not delete it. Please try again.'); setDeleting(false); } }}
+                  style={{ background: '#DF1B39', color: '#FFF', border: 'none', borderRadius: 8, padding: '9px 14px', fontWeight: 700, cursor: 'pointer' }}>
+                  {deleting ? 'Deleting…' : 'Yes, delete'}
+                </button>
+                <button disabled={deleting} onClick={() => setConfirming(false)} style={{ background: '#FFF', color: PRIMARY, border: `1px solid ${BORDER}`, borderRadius: 8, padding: '9px 14px', fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -21,6 +21,7 @@ import { StudentReward } from '../../../src/types/rewards';
 import { getMediaUrl, thumbUrl } from '../../../src/utils/media';
 import ThemePicker from '../../../src/components/ThemePicker';
 import ConfirmModal from '../../../src/components/ConfirmModal';
+import { ReviewAppRow, useReviewBeforeSignOut } from '../../../src/components/ReviewAppRow';
 import AvatarCropModal from '../../../src/components/AvatarCropModal';
 import { HowItWorksRow } from '../../../src/components/HowItWorks';
 import { GuidedTourRow } from '../../../src/components/CoachTour';
@@ -87,6 +88,7 @@ type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 export default function StudentProfile() {
   const { signOut } = useAuth();
+  const { signOutAfterReviewPrompt, reviewPrompt } = useReviewBeforeSignOut('student');
   const [showSignOut, setShowSignOut] = useState(false);
   const router = useRouter();
   const toast = useToast();
@@ -457,6 +459,7 @@ export default function StudentProfile() {
         <HowItWorksRow role="student" />
         <GuidedTourRow />
         <LegalRow />
+        <ReviewAppRow role="student" />
 
         <View style={{ marginTop: 16 }}>
           <ActionRow
@@ -474,9 +477,10 @@ export default function StudentProfile() {
           onCancel={() => setShowSignOut(false)}
           onConfirm={() => {
             setShowSignOut(false);
-            signOut();
+            signOutAfterReviewPrompt();
           }}
         />
+        {reviewPrompt}
       </ScrollView>
 
     </SafeAreaView>
