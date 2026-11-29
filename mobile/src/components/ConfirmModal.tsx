@@ -7,7 +7,7 @@ import { HEADER_BG, HEADER_TEXT, activeTheme } from '../theme/theme';
 
 interface Props {
   visible: boolean;
-  title: string;
+  title: React.ReactNode;
   message: string;
   confirmText?: string;
   cancelText?: string;

@@ -18,6 +18,8 @@ import {
   useWindowDimensions,
   NativeSyntheticEvent,
   NativeScrollEvent,
+  Image,
+  ImageSourcePropType,
 } from 'react-native';
 import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
 import { T, HEADER_BG, HEADER_TEXT, activeTheme } from '../../../src/theme/theme';
@@ -61,6 +63,11 @@ const BG_GRADIENT: [string, string, string] =
     : ['#FFC8DD', '#FFF1B6', '#B8F0E6'];
 const STAT_COLORS = ['#FFD23F', activeTheme === 'school' ? '#7FB5FF' : '#FF7AA8', '#34D1BF'];
 const QUEST_CARD_COLORS = ['#C2185B', '#0B7F8C', '#500500', '#0F414A', '#000F6E']; // raspberry, teal, rosewood, midnight blue, sapphire
+
+// Cover pictures of the Table Setting Guide and Game tiles (4:3, no text on them, flat colour along the bottom edge)
+const COVER_GUIDE = require('../../../assets/images/covers/cover_table_guide_tile.png');
+const COVER_GAME = require('../../../assets/images/covers/cover_table_game_tile.png');
+const COVER_ASPECT = 4 / 3;
 
 /** Pulsing wrapper for the quest cards: a clear, rhythmic "heartbeat" scale (no glow). Native driver only. */
 function PulseCard({ width, children }: { width: number; children: React.ReactNode }) {
@@ -170,6 +177,42 @@ function GlowBorder({ children, delay = 0, radius = 18, id = 'gb' }: { children:
         <View style={{ borderRadius: radius - BW, overflow: 'hidden' }}>{children}</View>
       </View>
     </View>
+  );
+}
+
+/** A tile with a cover picture on top and the title and description under it, on a panel painted the same
+ *  colour as the bottom edge of the cover, so the picture and the panel read as one piece. */
+function CoverTile({
+  cover,
+  title,
+  subtitle,
+  panelColor,
+  subtitleColor,
+  onPress,
+}: {
+  cover: ImageSourcePropType;
+  title: string;
+  subtitle: string;
+  panelColor: string; // the flat colour along the bottom edge of the cover picture
+  subtitleColor: string;
+  onPress: () => void;
+}) {
+  return (
+    <PressableScale
+      style={[styles.coverTile, { backgroundColor: panelColor }]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${subtitle}`}
+    >
+      {/* a box with the cover's shape; the picture fills it (an Image alone keeps the picture's own pixel height) */}
+      <View style={styles.coverBox}>
+        <Image source={cover} style={styles.fill} resizeMode="cover" />
+      </View>
+      <View style={styles.coverPanel}>
+        <Text style={styles.coverTitle} numberOfLines={2}>{title}</Text>
+        <Text style={[styles.coverSub, { color: subtitleColor }]} numberOfLines={2}>{subtitle}</Text>
+      </View>
+    </PressableScale>
   );
 }
 
@@ -757,28 +800,24 @@ export default function StudentHome() {
           {/* Learn + play: table setting guide and game */}
           <View style={styles.learnRow}>
             <GlowBorder id="gbGuide">
-            <PressableScale
-              style={styles.learnTile}
-              onPress={() => router.push('/(student)/table-guide' as any)}
-            >
-              <View style={styles.learnIcon}>
-                <Ionicons name="book" size={20} color="#3A2B1A" />
-              </View>
-              <Text style={styles.learnTitle} numberOfLines={1}>Table Setting Guide</Text>
-              <Text style={styles.learnSub} numberOfLines={2}>Learn the names of wares and utensils</Text>
-            </PressableScale>
+              <CoverTile
+                cover={COVER_GUIDE}
+                panelColor="#FCEFCB"
+                subtitleColor="#7A5418"
+                title="Table Setting Guide"
+                subtitle="Learn the names of wares and utensils"
+                onPress={() => router.push('/(student)/table-guide' as any)}
+              />
             </GlowBorder>
             <GlowBorder id="gbGame" delay={900}>
-            <PressableScale
-              style={styles.learnTile}
-              onPress={() => router.push('/(student)/table-game' as any)}
-            >
-              <View style={[styles.learnIcon, { backgroundColor: ORANGE }]}>
-                <Ionicons name="game-controller" size={20} color="#fff" />
-              </View>
-              <Text style={styles.learnTitle} numberOfLines={1}>Table Setting Game</Text>
-              <Text style={styles.learnSub} numberOfLines={2}>Drag items into the right place</Text>
-            </PressableScale>
+              <CoverTile
+                cover={COVER_GAME}
+                panelColor="#F1B827"
+                subtitleColor="#4A2A10"
+                title="Table Setting Game"
+                subtitle="Drag items into the right place"
+                onPress={() => router.push('/(student)/table-game' as any)}
+              />
             </GlowBorder>
           </View>
 
@@ -1288,13 +1327,12 @@ const styles = StyleSheet.create({
     shadowRadius: 7,
     elevation: 4,
   },
-  learnTile: {
-    backgroundColor: '#fff',
-    padding: 12,
-  },
-  learnIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: GOLD, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  learnTitle: { fontSize: 13, fontWeight: '900', color: BROWN },
-  learnSub: { fontSize: 11, color: T('#8A6A2A'), marginTop: 2, lineHeight: 15 },
+  coverTile: { width: '100%', overflow: 'hidden' },
+  coverBox: { width: '100%', aspectRatio: COVER_ASPECT },
+  fill: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
+  coverPanel: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 12, minHeight: 70 },
+  coverTitle: { fontSize: 14, fontWeight: '900', color: BROWN, lineHeight: 18 },
+  coverSub: { fontSize: 11, fontWeight: '700', marginTop: 2, lineHeight: 15 },
 
   // Expandable group dropdown card
   groupAccordionCard: {
@@ -1484,4 +1522,4 @@ const styles = StyleSheet.create({
   },
   joinSubmitButtonText: { color: '#fff', fontWeight: '700', fontSize: 15 },
   joinCancelText: { color: T('#8A6A2A'), fontSize: 13 },
-});
+}); 

@@ -16,6 +16,8 @@ import { getMyReview, getReviewQuestions, sendMyReview } from '../api/feedback';
 import { ReviewAnswers, ReviewQuestionnaire } from '../types/feedback';
 import KeyboardSafe from './KeyboardSafe';
 import BlockLoader from './BlockLoader';
+import { FaceScale, MoodBlob } from './MoodFaces';
+import { Confetti, FadeIn, Pop } from './Motion';
 
 const PAGE = T('#F5EDD8');
 const BROWN = T('#5C2C16');
@@ -25,6 +27,8 @@ const GOLD = T('#F5B921');
 const LINE = T('#EADEC9');
 const GREEN = '#22C55E';
 const DARK_GREEN = '#166534';
+
+const RATING_LABELS = ['Very poor', 'Poor', 'Okay', 'Good', 'Excellent'];
 
 function deviceGuess() {
   // On Android, React Native knows the phone's brand, model and Android version, so we can fill them in for the user.
@@ -193,7 +197,8 @@ export default function ReviewApp({ role }: { role: 'student' | 'teacher' }) {
   if (done) {
     return (
       <View style={[styles.screen, styles.center, { padding: 28 }]}>
-        <View style={styles.doneBadge}><Ionicons name="checkmark" size={44} color="#fff" /></View>
+        <Pop><MoodBlob level={5} size={170} /></Pop>
+        <Confetti active />
         <Text style={styles.doneTitle}>Thank you!</Text>
         <Text style={styles.doneText}>
           Your review was sent. It helps us make TLEQuest better for TLE classes. You can open this page again from {role === 'teacher' ? 'Settings' : 'Profile'} to change your answers.
@@ -231,6 +236,7 @@ export default function ReviewApp({ role }: { role: 'student' | 'teacher' }) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          <FadeIn key={step} distance={14} duration={320}>
           {step === 0 && (
             <View style={styles.card}>
               <Text style={styles.lead}>
@@ -258,13 +264,10 @@ export default function ReviewApp({ role }: { role: 'student' | 'teacher' }) {
           {step === 1 && (
             <View style={styles.card}>
               <Text style={styles.q}>How would you rate TLEQuest overall? *</Text>
-              <View style={styles.stars}>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <TouchableOpacity key={n} onPress={() => set({ overall_rating: n })} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${n} star${n > 1 ? 's' : ''}`}>
-                    <Ionicons name={n <= a.overall_rating ? 'star' : 'star-outline'} size={44} color={n <= a.overall_rating ? GOLD : MUTED} />
-                  </TouchableOpacity>
-                ))}
+              <View style={styles.blobWrap}>
+                <MoodBlob level={a.overall_rating} size={150} />
               </View>
+              <FaceScale value={a.overall_rating} onPick={(n) => set({ overall_rating: n })} labels={RATING_LABELS} />
 
               <Text style={[styles.q, { marginTop: 22 }]}>{q.recommend_label} *</Text>
               <View style={styles.numRow}>
@@ -290,6 +293,7 @@ export default function ReviewApp({ role }: { role: 'student' | 'teacher' }) {
               intro="Part A: Usability. Rate each statement. 1 = Strongly disagree, 5 = Strongly agree."
               items={q.sus.map((t, i) => ({ text: `${i + 1}. ${t}`, value: a.sus_answers[i] }))}
               onPick={(i, v) => setAt('sus_answers', i, v)}
+              labels={q.likert.map((l) => l.label)}
             />
           )}
 
@@ -298,6 +302,7 @@ export default function ReviewApp({ role }: { role: 'student' | 'teacher' }) {
               intro="Part B: Functionality. How much do you agree with each statement about the features? 1 = Strongly disagree, 5 = Strongly agree."
               items={q.functionality.map((f, i) => ({ text: `${i + 1}. ${f.text}`, value: a.functionality_answers[i] }))}
               onPick={(i, v) => setAt('functionality_answers', i, v)}
+              labels={q.likert.map((l) => l.label)}
             />
           )}
 
@@ -306,6 +311,7 @@ export default function ReviewApp({ role }: { role: 'student' | 'teacher' }) {
               intro={role === 'teacher' ? 'A few questions about using TLEQuest in your class. 1 = Strongly disagree, 5 = Strongly agree.' : 'A few questions about practising with TLEQuest. 1 = Strongly disagree, 5 = Strongly agree.'}
               items={q.extra.map((e) => ({ text: e.text, value: a.extra_answers[e.key] ?? 0 }))}
               onPick={(i, v) => set({ extra_answers: { ...a.extra_answers, [q.extra[i].key]: v } })}
+              labels={q.likert.map((l) => l.label)}
             />
           )}
 
@@ -354,6 +360,8 @@ export default function ReviewApp({ role }: { role: 'student' | 'teacher' }) {
             </View>
           )}
 
+          </FadeIn>
+
           {error ? (
             <View style={styles.errBox}>
               <Ionicons name="alert-circle" size={18} color="#B3261E" />
@@ -398,6 +406,7 @@ function Field({ label, value, onChangeText, placeholder, multiline }: {
 
 function Chip({ label, on, onPress, small, tone }: { label: string; on: boolean; onPress: () => void; small?: boolean; tone?: 'good' | 'warn' | 'bad' }) {
   const bg = tone === 'good' ? GREEN : tone === 'warn' ? GOLD : tone === 'bad' ? '#EF4444' : BROWN;
+  const icon = tone === 'good' ? 'checkmark-circle' : tone === 'warn' ? 'remove-circle' : tone === 'bad' ? 'close-circle' : null;
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -406,33 +415,28 @@ function Chip({ label, on, onPress, small, tone }: { label: string; on: boolean;
       accessibilityState={{ selected: on }}
       style={[styles.chip, small && styles.chipSmall, on && { backgroundColor: bg, borderColor: bg }]}
     >
-      <Text style={[styles.chipText, small && { fontSize: 12 }, on && { color: tone === 'warn' ? '#3A2B1A' : '#fff' }]}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        {icon ? <Ionicons name={icon as any} size={small ? 14 : 16} color={on ? (tone === 'warn' ? '#3A2B1A' : '#fff') : bg} /> : null}
+        <Text style={[styles.chipText, small && { fontSize: 12 }, on && { color: tone === 'warn' ? '#3A2B1A' : '#fff' }]}>{label}</Text>
+      </View>
     </TouchableOpacity>
   );
 }
 
-function ScaleStep({ intro, items, onPick }: { intro: string; items: { text: string; value: number }[]; onPick: (i: number, v: number) => void }) {
+function ScaleStep({ intro, items, onPick, labels }: { intro: string; items: { text: string; value: number }[]; onPick: (i: number, v: number) => void; labels: string[] }) {
+  const answered = items.filter((x) => x.value > 0).length;
   return (
     <View style={styles.card}>
       <Text style={styles.lead}>{intro}</Text>
-      <View style={styles.ends}><Text style={styles.endText}>1 Strongly disagree</Text><Text style={styles.endText}>5 Strongly agree</Text></View>
+      <View style={styles.progressPill}>
+        <Text style={styles.progressText}>{answered} of {items.length} answered</Text>
+        <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${(answered / items.length) * 100}%` }]} /></View>
+      </View>
       {items.map((it, i) => (
-        <View key={i} style={[styles.scaleItem, it.value === 0 && styles.scaleItemTodo]}>
+        <View key={i} style={styles.scaleItem}>
           <Text style={styles.scaleText}>{it.text}</Text>
-          <View style={styles.scaleRow}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <TouchableOpacity
-                key={n}
-                onPress={() => onPick(i, n)}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel={`${n}`}
-                accessibilityState={{ selected: it.value === n }}
-                style={[styles.scaleBtn, it.value === n && styles.scaleBtnOn]}
-              >
-                <Text style={[styles.scaleBtnText, it.value === n && { color: '#fff' }]}>{n}</Text>
-              </TouchableOpacity>
-            ))}
+          <View style={{ marginTop: 10 }}>
+            <FaceScale value={it.value} onPick={(v) => onPick(i, v)} labels={labels} />
           </View>
         </View>
       ))}
@@ -451,7 +455,12 @@ const styles = StyleSheet.create({
   track: { height: 6, borderRadius: 3, backgroundColor: 'rgba(0,0,0,0.12)', marginTop: 12, overflow: 'hidden' },
   fill: { height: 6, borderRadius: 3, backgroundColor: '#fff' },
 
-  card: { backgroundColor: '#fff', borderRadius: 20, padding: 16, borderWidth: 1, borderColor: LINE },
+  card: { backgroundColor: '#fff', borderRadius: 26, padding: 18, borderWidth: 1, borderColor: LINE, shadowColor: '#5C2C16', shadowOpacity: 0.08, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+  blobWrap: { alignItems: 'center', marginVertical: 14 },
+  progressPill: { marginTop: 14, gap: 6 },
+  progressText: { fontSize: 12, fontWeight: '800', color: MUTED },
+  progressTrack: { height: 6, borderRadius: 3, backgroundColor: LINE, overflow: 'hidden' },
+  progressFill: { height: 6, borderRadius: 3, backgroundColor: GREEN },
   lead: { fontSize: 14, lineHeight: 21, color: BROWN },
   hint: { marginTop: 16, fontSize: 12, color: MUTED, fontStyle: 'italic' },
   note: { flexDirection: 'row', gap: 8, alignItems: 'center', backgroundColor: '#FFF4E5', borderRadius: 12, padding: 10, marginTop: 12 },
@@ -460,7 +469,6 @@ const styles = StyleSheet.create({
   label: { fontSize: 13, fontWeight: '800', color: BROWN, marginBottom: 6 },
   input: { backgroundColor: PAGE, borderRadius: 12, borderWidth: 1, borderColor: LINE, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: '#3A2B1A' },
 
-  stars: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, paddingHorizontal: 4 },
   numRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
   numBtn: { width: 36, height: 40, borderRadius: 10, borderWidth: 1.5, borderColor: LINE, alignItems: 'center', justifyContent: 'center', backgroundColor: PAGE },
   numBtnOn: { backgroundColor: BROWN, borderColor: BROWN },
@@ -475,12 +483,7 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 13, fontWeight: '800', color: BROWN },
 
   scaleItem: { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: LINE, borderStyle: 'dashed' },
-  scaleItemTodo: {},
   scaleText: { fontSize: 14, lineHeight: 20, color: BROWN, fontWeight: '600' },
-  scaleRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
-  scaleBtn: { flex: 1, height: 42, borderRadius: 12, borderWidth: 1.5, borderColor: LINE, backgroundColor: PAGE, alignItems: 'center', justifyContent: 'center' },
-  scaleBtnOn: { backgroundColor: ORANGE, borderColor: ORANGE },
-  scaleBtnText: { fontSize: 15, fontWeight: '900', color: BROWN },
 
   featRow: { marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: LINE, borderStyle: 'dashed' },
   featLabel: { fontSize: 14, fontWeight: '700', color: BROWN },
@@ -496,7 +499,6 @@ const styles = StyleSheet.create({
   linkBtn: { marginTop: 14, padding: 8 },
   linkText: { color: BROWN, fontWeight: '800', textDecorationLine: 'underline' },
 
-  doneBadge: { width: 88, height: 88, borderRadius: 44, backgroundColor: GREEN, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 5, borderBottomColor: DARK_GREEN },
   doneTitle: { fontSize: 28, fontWeight: '900', color: BROWN, marginTop: 18 },
   doneText: { fontSize: 14, lineHeight: 21, color: BROWN, textAlign: 'center', marginTop: 8 },
 });

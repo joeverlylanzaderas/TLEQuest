@@ -1,6 +1,7 @@
 // mobile/app/(student)/table-game.tsx
-// Table Setting Game: drag the plate, napkin, cutlery and glass to the right place on the placemat.
-// Levels follow the sample table settings used for quest references.
+// Table Setting Game: drag the plates, napkin, cutlery and glasses to the right place on the placemat.
+// Levels 1–6 follow the sample table settings used for quest references; 7–9 are the Basic, Casual and
+// Formal settings of the Table Setting Guide.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -13,11 +14,12 @@ import {
   Image,
   Platform,
   Vibration,
+  BackHandler,
   useWindowDimensions,
 } from 'react-native';
 import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useNavigation } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
 import { T, HEADER_BG, HEADER_TEXT, activeTheme } from '../../src/theme/theme';
@@ -38,31 +40,53 @@ const BG_GRADIENT: [string, string, string] =
 const TABLE_COLOR = activeTheme === 'school' ? '#6D8198' : '#7E4E2D';
 const TABLE_RIM = activeTheme === 'school' ? '#4E627A' : '#58331A';
 
-// ---------------------------------------------------------------- objects cut from the illustration
-type Kind = 'plate' | 'bread' | 'napkin' | 'fork' | 'knife' | 'spoon' | 'glass';
+// ---------------------------------------------------------------- the pieces (pictures in assets/images/table-game)
+type Kind =
+  | 'charger' | 'plate' | 'salad' | 'bowl' | 'bread' | 'napkin'
+  | 'fork' | 'knife' | 'spoon' | 'dfork' | 'dspoon' | 'bknife'
+  | 'card' | 'water' | 'redwine' | 'whitewine' | 'flute' | 'sherry' | 'cup' | 'salt' | 'pepper';
 
-// the optional "bowl" of the sample settings uses the bowl picture
-const SKEY = (k: Kind): string => (k === 'bread' ? 'bowl' : k);
-
-const LABEL: Record<Kind, string> = {
-  plate: 'Plate',
-  bread: 'Bowl',
-  napkin: 'Napkin',
-  fork: 'Fork',
-  knife: 'Knife',
-  spoon: 'Spoon',
-  glass: 'Glass',
+// img = key in IMG / SIZE, z = what sits on top of what
+const KIND: Record<Kind, { img: string; label: string; z: number }> = {
+  charger: { img: 'charger', label: 'Service plate', z: 1 },
+  plate: { img: 'plate', label: 'Plate', z: 2 },
+  salad: { img: 'plate', label: 'Salad plate', z: 3 },
+  bowl: { img: 'bowl', label: 'Bowl', z: 4 },
+  bread: { img: 'bread', label: 'Bread plate', z: 2 },
+  napkin: { img: 'napkin', label: 'Napkin', z: 5 },
+  fork: { img: 'fork', label: 'Fork', z: 6 },
+  knife: { img: 'knife', label: 'Knife', z: 6 },
+  spoon: { img: 'spoon', label: 'Spoon', z: 6 },
+  dfork: { img: 'fork_h', label: 'Dessert fork', z: 6 },
+  dspoon: { img: 'spoon_h', label: 'Dessert spoon', z: 6 },
+  bknife: { img: 'knife_h', label: 'Butter knife', z: 7 },
+  card: { img: 'placecard', label: 'Place card', z: 6 },
+  water: { img: 'water_glass', label: 'Glass', z: 6 },
+  redwine: { img: 'glass_red', label: 'Red wine', z: 6 },
+  whitewine: { img: 'glass_white', label: 'White wine', z: 6 },
+  flute: { img: 'champagne_flute', label: 'Champagne flute', z: 6 },
+  sherry: { img: 'glass_white', label: 'Sherry glass', z: 6 }, // the white wine glass drawn smaller
+  cup: { img: 'teacup', label: 'Teacup', z: 6 },
+  salt: { img: 'salt', label: 'Salt', z: 6 },
+  pepper: { img: 'pepper', label: 'Pepper', z: 6 },
 };
-const Z: Record<Kind, number> = { plate: 2, bread: 2, napkin: 3, fork: 4, knife: 4, spoon: 4, glass: 4 };
+const SKEY = (k: Kind): string => KIND[k].img;
+const LABEL = (k: Kind): string => KIND[k].label;
+const Z = (k: Kind): number => KIND[k].z;
 
-// ---------------------------------------------------------------- levels (same ideas as the 7 reference setups)
+// ---------------------------------------------------------------- levels
+// 1–6: the accepted formations of the sample table settings used for quest references.
+// 7–9: the Basic, Casual and Formal settings of the Table Setting Guide.
 interface Slot {
   id: string;
   kinds: Kind[];
   x: number; // centre in illustration coordinates
   y: number;
   k?: number; // size when placed (1 = natural)
+  label?: string; // name shown on the outline (e.g. "Salad fork")
   optional?: boolean;
+  z?: number; // layer when placed, if it differs from the piece's usual one
+  after?: string; // id of the slot this one sits on; it opens once that piece is placed
 }
 interface Level {
   key: string;
@@ -72,16 +96,16 @@ interface Level {
   slots: Slot[];
 }
 
-const GLASS: Slot = { id: 'glass', kinds: ['glass'], x: 850, y: 240 };
+const GLASS: Slot = { id: 'glass', kinds: ['water'], x: 850, y: 240, k: 0.62 };
 const PLATE: Slot = { id: 'plate', kinds: ['plate'], x: 532, y: 585, k: 0.88 };
-const BOWL: Slot = { id: 'bowl', kinds: ['bread'], x: 199, y: 215, optional: true };
+const BOWL: Slot = { id: 'bowl', kinds: ['bowl'], x: 199, y: 215, optional: true };
 
 const LEVELS: Level[] = [
   {
     key: 'napkin_left',
     title: 'Napkin beside the fork',
     blurb: 'Napkin on the far left, then the fork, the plate, and the knife and spoon on the right.',
-    items: ['napkin', 'fork', 'plate', 'knife', 'spoon', 'glass'],
+    items: ['napkin', 'fork', 'plate', 'knife', 'spoon', 'water'],
     slots: [
       { id: 'napkin', kinds: ['napkin'], x: 100, y: 625, k: 0.8 },
       { id: 'fork', kinds: ['fork'], x: 238, y: 640 },
@@ -95,10 +119,10 @@ const LEVELS: Level[] = [
     key: 'napkin_on_plate',
     title: 'Napkin on the plate',
     blurb: 'Napkin folded on the plate. Fork on the left, knife and spoon on the right.',
-    items: ['plate', 'napkin', 'fork', 'knife', 'spoon', 'glass'],
+    items: ['plate', 'napkin', 'fork', 'knife', 'spoon', 'water'],
     slots: [
       PLATE,
-      { id: 'napkin', kinds: ['napkin'], x: 532, y: 585, k: 0.55 },
+      { id: 'napkin', kinds: ['napkin'], x: 532, y: 585, k: 0.55, after: 'plate' },
       { id: 'fork', kinds: ['fork'], x: 238, y: 640 },
       { id: 'knife', kinds: ['knife'], x: 830, y: 640 },
       { id: 'spoon', kinds: ['spoon'], x: 932, y: 640 },
@@ -109,7 +133,7 @@ const LEVELS: Level[] = [
     key: 'cutlery_right',
     title: 'Fork, knife and spoon on the right',
     blurb: 'Napkin on the left of the plate. Fork, knife and spoon together on the right, in any order.',
-    items: ['napkin', 'plate', 'fork', 'knife', 'spoon', 'glass'],
+    items: ['napkin', 'plate', 'fork', 'knife', 'spoon', 'water'],
     slots: [
       { id: 'napkin', kinds: ['napkin'], x: 150, y: 625 },
       PLATE,
@@ -123,7 +147,7 @@ const LEVELS: Level[] = [
     key: 'fork_spoon_right',
     title: 'Fork and spoon on the right',
     blurb: 'Napkin on the left of the plate. Fork and spoon together on the right. No knife.',
-    items: ['napkin', 'plate', 'fork', 'spoon', 'glass'],
+    items: ['napkin', 'plate', 'fork', 'spoon', 'water'],
     slots: [
       { id: 'napkin', kinds: ['napkin'], x: 150, y: 625 },
       PLATE,
@@ -136,12 +160,12 @@ const LEVELS: Level[] = [
     key: 'napkin_tucked',
     title: 'Cutlery in the napkin (on the plate)',
     blurb: 'Fork and spoon tucked in the folded napkin on the plate. The bowl at the upper left is a bonus.',
-    items: ['plate', 'napkin', 'fork', 'spoon', 'glass', 'bread'],
+    items: ['plate', 'napkin', 'fork', 'spoon', 'water', 'bowl'],
     slots: [
       PLATE,
-      { id: 'napkin', kinds: ['napkin'], x: 532, y: 585, k: 0.62 },
-      { id: 't1', kinds: ['fork', 'spoon'], x: 508, y: 595, k: 0.5 },
-      { id: 't2', kinds: ['fork', 'spoon'], x: 562, y: 595, k: 0.5 },
+      { id: 'napkin', kinds: ['napkin'], x: 532, y: 585, k: 0.62, after: 'plate' },
+      { id: 't1', kinds: ['fork', 'spoon'], x: 508, y: 595, k: 0.5, after: 'napkin' },
+      { id: 't2', kinds: ['fork', 'spoon'], x: 562, y: 595, k: 0.5, after: 'napkin' },
       GLASS,
       BOWL,
     ],
@@ -150,14 +174,86 @@ const LEVELS: Level[] = [
     key: 'tucked_beside_plate',
     title: 'Cutlery in the napkin (beside the plate)',
     blurb: 'Fork and spoon tucked in the napkin, placed beside the plate. The bowl is a bonus.',
-    items: ['napkin', 'plate', 'fork', 'spoon', 'glass', 'bread'],
+    items: ['napkin', 'plate', 'fork', 'spoon', 'water', 'bowl'],
     slots: [
       { id: 'napkin', kinds: ['napkin'], x: 150, y: 625 },
-      { id: 't1', kinds: ['fork', 'spoon'], x: 122, y: 650, k: 0.8 },
-      { id: 't2', kinds: ['fork', 'spoon'], x: 184, y: 650, k: 0.8 },
+      { id: 't1', kinds: ['fork', 'spoon'], x: 122, y: 650, k: 0.8, after: 'napkin' },
+      { id: 't2', kinds: ['fork', 'spoon'], x: 184, y: 650, k: 0.8, after: 'napkin' },
       PLATE,
       GLASS,
       BOWL,
+    ],
+  },
+  {
+    key: 'basic',
+    title: 'Basic setting',
+    blurb: 'The fork rests on the napkin at the left. The plate is in the middle, the knife and spoon are on the right, and the water glass is above the knife.',
+    items: ['napkin', 'fork', 'plate', 'knife', 'spoon', 'water'],
+    slots: [
+      { id: 'napkin', kinds: ['napkin'], x: 172, y: 610, k: 0.72 },
+      { id: 'fork', kinds: ['fork'], x: 182, y: 615, k: 0.9, label: 'Dinner fork', after: 'napkin' },
+      { id: 'plate', kinds: ['plate'], x: 532, y: 585, k: 0.88, label: 'Dinner plate' },
+      { id: 'knife', kinds: ['knife'], x: 850, y: 640, label: 'Dinner knife' },
+      { id: 'spoon', kinds: ['spoon'], x: 935, y: 640 },
+      { id: 'water', kinds: ['water'], x: 789, y: 262, k: 0.62, label: 'Water glass' },
+    ],
+  },
+  {
+    key: 'casual',
+    title: 'Casual setting',
+    blurb: 'Salad fork and dinner fork on the napkin at the left. Dinner plate, salad plate and soup bowl stacked in the middle. Knife and spoon on the right. The bread plate with its butter knife is at the upper left, and the water and wine glasses are at the upper right.',
+    items: ['napkin', 'fork', 'fork', 'plate', 'salad', 'bowl', 'knife', 'spoon', 'bread', 'bknife', 'water', 'whitewine'],
+    slots: [
+      { id: 'napkin', kinds: ['napkin'], x: 189, y: 625, k: 0.8 },
+      { id: 'sf', kinds: ['fork'], x: 183, y: 640, k: 0.85, label: 'Salad fork', after: 'napkin' },
+      { id: 'df', kinds: ['fork'], x: 240, y: 640, k: 0.9, label: 'Dinner fork', after: 'napkin' },
+      { id: 'plate', kinds: ['plate'], x: 532, y: 590, k: 0.9, label: 'Dinner plate' },
+      { id: 'salad', kinds: ['salad'], x: 532, y: 590, k: 0.72, after: 'plate' },
+      { id: 'bowl', kinds: ['bowl'], x: 532, y: 592, k: 1.1, label: 'Soup bowl', after: 'salad' },
+      { id: 'knife', kinds: ['knife'], x: 835, y: 640, label: 'Dinner knife' },
+      { id: 'spoon', kinds: ['spoon'], x: 915, y: 640, label: 'Soup spoon' },
+      { id: 'bread', kinds: ['bread'], x: 268, y: 245, k: 0.8 },
+      { id: 'bknife', kinds: ['bknife'], x: 270, y: 252, k: 0.42, after: 'bread' },
+      { id: 'water', kinds: ['water'], x: 725, y: 235, k: 0.6, label: 'Water glass' },
+      { id: 'wine', kinds: ['whitewine'], x: 840, y: 290, k: 0.55, label: 'Wine glass' },
+    ],
+  },
+  {
+    key: 'formal',
+    title: 'Formal setting',
+    blurb: 'Every course has its own piece, used from the outside in. The napkin is on the far left, the service plate holds the soup bowl and salad plate, the place card sits above the dessert fork and spoon with the salt and pepper beside it, the glasses run in a line at the upper right, and the teacup sits beside the seafood fork.',
+    items: [
+      'charger', 'bowl', 'salad', 'napkin', 'fork', 'fork', 'fork', 'knife', 'knife', 'knife', 'spoon', 'spoon', 'fork',
+      'bread', 'bknife', 'card', 'salt', 'pepper', 'dfork', 'dspoon', 'cup', 'water', 'flute', 'redwine', 'whitewine', 'sherry',
+    ],
+    // follows the "Formal Dinner" chart, numbered 1 to 23, plus the teacup and the salt and pepper
+    slots: [
+      { id: 'f1', kinds: ['fork'], x: 165, y: 679, k: 0.7, label: 'Salad fork' }, // 1
+      { id: 'f2', kinds: ['fork'], x: 213, y: 679, k: 0.7, label: 'Fish fork' }, // 2
+      { id: 'f3', kinds: ['fork'], x: 261, y: 679, k: 0.7, label: 'Dinner fork' }, // 3
+      { id: 'napkin', kinds: ['napkin'], x: 75, y: 707, k: 0.42 }, // 4
+      { id: 'bknife', kinds: ['bknife'], x: 155, y: 475, k: 0.33, after: 'bread' }, // 5
+      { id: 'bread', kinds: ['bread'], x: 150, y: 470, k: 0.6 }, // 6
+      { id: 'dspoon', kinds: ['dspoon'], x: 440, y: 490, k: 0.42 }, // 7
+      { id: 'dfork', kinds: ['dfork'], x: 440, y: 445, k: 0.42 }, // 8
+      { id: 'card', kinds: ['card'], x: 440, y: 395, k: 0.7 }, // 9
+      { id: 'salt', kinds: ['salt'], x: 545, y: 395, k: 0.7 }, // beside the place card
+      { id: 'pepper', kinds: ['pepper'], x: 600, y: 395, k: 0.7 },
+      { id: 'salad', kinds: ['salad'], x: 455, y: 665, k: 0.31, z: 5, after: 'bowl' }, // 10, sits in the soup bowl
+      { id: 'bowl', kinds: ['bowl'], x: 455, y: 665, k: 0.96, label: 'Soup bowl', after: 'charger' }, // 11
+      { id: 'charger', kinds: ['charger'], x: 455, y: 665, k: 0.58, label: 'Service plate' }, // 12
+      { id: 'k1', kinds: ['knife'], x: 635, y: 667, k: 0.62, label: 'Salad knife' }, // 13
+      { id: 'k2', kinds: ['knife'], x: 680, y: 667, k: 0.62, label: 'Meat knife' }, // 14
+      { id: 'k3', kinds: ['knife'], x: 725, y: 667, k: 0.62, label: 'Fish knife' }, // 15
+      { id: 's1', kinds: ['spoon'], x: 773, y: 699, k: 0.62, label: 'Soup spoon' }, // 16
+      { id: 's2', kinds: ['spoon'], x: 815, y: 717, k: 0.52, label: 'Tea spoon' }, // 17
+      { id: 'f4', kinds: ['fork'], x: 853, y: 708, k: 0.55, label: 'Seafood fork' }, // 18
+      { id: 'cup', kinds: ['cup'], x: 940, y: 700, k: 0.7 }, // beside the seafood fork
+      { id: 'water', kinds: ['water'], x: 700, y: 330, k: 0.55, label: 'Water goblet' }, // 19
+      { id: 'flute', kinds: ['flute'], x: 785, y: 345, k: 0.55 }, // 20
+      { id: 'red', kinds: ['redwine'], x: 860, y: 385, k: 0.5 }, // 21
+      { id: 'white', kinds: ['whitewine'], x: 930, y: 440, k: 0.48 }, // 22
+      { id: 'sherry', kinds: ['sherry'], x: 970, y: 530, k: 0.35 }, // 23
     ],
   },
 ];
@@ -184,7 +280,7 @@ interface PieceProps {
   size: { w: number; h: number }; // wrapper size in px
   snapped: boolean;
   onPickup: (id: string) => void;
-  onDrop: (id: string, cx: number, cy: number) => { x: number; y: number; k: number } | null;
+  onDrop: (id: string, cx: number, cy: number) => { x: number; y: number; k: number; z?: number } | null;
 }
 
 function Piece(props: PieceProps) {
@@ -195,6 +291,7 @@ function Piece(props: PieceProps) {
   const start = useRef({ x: props.home.x, y: props.home.y });
   const last = useRef({ x: props.home.x, y: props.home.y });
   const [dragging, setDragging] = useState(false);
+  const [slotZ, setSlotZ] = useState<number | undefined>(undefined);
 
   const settle = (x: number, y: number, k: number) => {
     last.current = { x, y };
@@ -209,8 +306,10 @@ function Piece(props: PieceProps) {
     const { w, h } = p.current.size;
     const res = p.current.onDrop(p.current.id, last.current.x + w / 2, last.current.y + h / 2);
     if (res) {
+      setSlotZ(res.z);
       settle(res.x, res.y, res.k);
     } else {
+      setSlotZ(undefined);
       settle(p.current.home.x, p.current.home.y, p.current.trayScale);
     }
   };
@@ -253,7 +352,7 @@ function Piece(props: PieceProps) {
         {
           width: size.w,
           height: size.h,
-          zIndex: dragging ? 100 : Z[kind] + 2,
+          zIndex: dragging ? 100 : (slotZ ?? Z(kind)) + 2,
           transform: [{ translateX: pos.x }, { translateY: pos.y }, { scale: sc }],
         },
         snapped && !dragging && styles.pieceSnapped,
@@ -290,6 +389,10 @@ function Arena({ level, mode, bw, cols, peek, onMistake, onComplete, onProgress 
   const [placed, setPlaced] = useState<Record<string, string>>({});
   const placedRef = useRef<Record<string, string>>({});
   const doneRef = useRef(false);
+  const [dragKind, setDragKind] = useState<Kind | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (hintTimer.current) clearTimeout(hintTimer.current); }, []);
 
   const items = useMemo(() => level.items.map((kind, i) => ({ id: `${kind}-${i}`, kind })), [level]);
   const required = useMemo(
@@ -300,6 +403,16 @@ function Arena({ level, mode, bw, cols, peek, onMistake, onComplete, onProgress 
       }),
     [items, level.slots]
   );
+  const slotById = useMemo(() => Object.fromEntries(level.slots.map((sl) => [sl.id, sl])), [level.slots]);
+  const slotName = (sl: Slot) => sl.label ?? (sl.kinds.length === 1 ? LABEL(sl.kinds[0]) : 'Cutlery');
+  // a slot that sits on another piece opens once that piece is down
+  const isLocked = (sl: Slot, taken: Set<string>) => Boolean(sl.after && !taken.has(sl.after));
+
+  const showHint = (msg: string) => {
+    setHint(msg);
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+    hintTimer.current = setTimeout(() => setHint(null), 2200);
+  };
 
   const commit = (next: Record<string, string>) => {
     placedRef.current = next;
@@ -315,6 +428,8 @@ function Arena({ level, mode, bw, cols, peek, onMistake, onComplete, onProgress 
   const slotCenter = (sl: Slot) => ({ x: sl.x * s, y: (sl.y - CANVAS_Y0) * s });
 
   const handlePickup = (id: string) => {
+    const item = items.find((i) => i.id === id);
+    if (item) setDragKind(item.kind);
     if (!placedRef.current[id]) return;
     const next = { ...placedRef.current };
     delete next[id];
@@ -324,14 +439,21 @@ function Arena({ level, mode, bw, cols, peek, onMistake, onComplete, onProgress 
   };
 
   const handleDrop = (id: string, cx: number, cy: number) => {
+    setDragKind(null);
     const item = items.find((i) => i.id === id)!;
     const taken = new Set(Object.values(placedRef.current));
     let best: { slot: Slot; d: number } | null = null;
+    let blocked: { slot: Slot; d: number } | null = null;
     for (const sl of level.slots) {
       if (!sl.kinds.includes(item.kind) || taken.has(sl.id)) continue;
       const c = slotCenter(sl);
       const d = Math.hypot(cx - c.x, cy - c.y);
-      if (d < threshold && (!best || d < best.d)) best = { slot: sl, d };
+      if (d >= threshold) continue;
+      if (isLocked(sl, taken)) {
+        if (!blocked || d < blocked.d) blocked = { slot: sl, d };
+      } else if (!best || d < best.d) {
+        best = { slot: sl, d };
+      }
     }
     if (best) {
       commit({ ...placedRef.current, [id]: best.slot.id });
@@ -340,7 +462,14 @@ function Arena({ level, mode, bw, cols, peek, onMistake, onComplete, onProgress 
       const c = slotCenter(best.slot);
       const w = Math.max(SIZE[SKEY(item.kind)].w * s, 56);
       const h = Math.max(SIZE[SKEY(item.kind)].h * s, 56);
-      return { x: c.x - w / 2, y: c.y - h / 2, k: best.slot.k ?? 1 };
+      return { x: c.x - w / 2, y: c.y - h / 2, k: best.slot.k ?? 1, z: best.slot.z };
+    }
+    if (blocked) {
+      // right place, wrong order: not a mistake, just say what goes first
+      const under = slotById[blocked.slot.after!];
+      showHint(`Right spot! Put the ${slotName(under).toLowerCase()} down first.`);
+      playSfx('tap');
+      return null;
     }
     if (cy < trayTop - 8) {
       onMistake();
@@ -353,6 +482,30 @@ function Arena({ level, mode, bw, cols, peek, onMistake, onComplete, onProgress 
   const ghostsOn = mode === 'guided' || peek;
   const takenSlots = new Set(Object.values(placed));
   const trayBodyTop = trayTop + trayHeaderH;
+
+  // outlines that are open now; while a piece is held, the ones it fits are lit and named
+  const open = level.slots.filter((sl) => !takenSlots.has(sl.id) && !isLocked(sl, takenSlots));
+  const boxOf = (sl: Slot) => {
+    const c = slotCenter(sl);
+    const w = Math.max(...sl.kinds.map((kd) => SIZE[SKEY(kd)].w)) * s * (sl.k ?? 1);
+    const h = Math.max(...sl.kinds.map((kd) => SIZE[SKEY(kd)].h)) * s * (sl.k ?? 1);
+    return { left: c.x - w / 2, top: c.y - h / 2, w, h, cx: c.x };
+  };
+  const lit = dragKind ? open.filter((sl) => sl.kinds.includes(dragKind)) : [];
+  const tags: { id: string; text: string; left: number; top: number; w: number; below: boolean }[] = [];
+  [...lit]
+    .sort((a, b) => a.x - b.x)
+    .forEach((sl) => {
+      const bx = boxOf(sl);
+      const text = slotName(sl) + (sl.optional ? ' · Bonus' : '');
+      const tw = text.length * 6.4 + 18;
+      const left = Math.min(Math.max(2, bx.cx - tw / 2), bw - tw - 2);
+      // a name sits above its outline; if it would run into the name before it, it goes below instead
+      const prev = tags[tags.length - 1];
+      const below = Boolean(prev && !prev.below && left < prev.left + prev.w + 4);
+      const top = below ? bx.top + bx.h + 4 : bx.top - 24;
+      tags.push({ id: sl.id, text, left, top: Math.max(2, Math.min(top, bh - 24)), w: tw, below });
+    });
 
   return (
     <View style={{ width: bw, height: arenaH }}>
@@ -368,12 +521,9 @@ function Arena({ level, mode, bw, cols, peek, onMistake, onComplete, onProgress 
 
       {/* where things go */}
       {ghostsOn &&
-        level.slots.map((sl) => {
-          if (takenSlots.has(sl.id)) return null;
-          const c = slotCenter(sl);
-          const w = Math.max(...sl.kinds.map((kd) => SIZE[SKEY(kd)].w)) * s * (sl.k ?? 1);
-          const h = Math.max(...sl.kinds.map((kd) => SIZE[SKEY(kd)].h)) * s * (sl.k ?? 1);
-          const label = sl.kinds.length === 1 ? LABEL[sl.kinds[0]] : 'Cutlery';
+        open.map((sl) => {
+          const bx = boxOf(sl);
+          const isLit = lit.includes(sl);
           return (
             <View
               key={sl.id}
@@ -381,24 +531,50 @@ function Arena({ level, mode, bw, cols, peek, onMistake, onComplete, onProgress 
               style={[
                 styles.ghost,
                 sl.optional && styles.ghostOptional,
-                { left: c.x - w / 2, top: c.y - h / 2, width: w, height: h, borderRadius: Math.min(16, w / 2) },
+                dragKind && !isLit && styles.ghostDim,
+                isLit && styles.ghostLit,
+                { left: bx.left, top: bx.top, width: bx.w, height: bx.h, borderRadius: Math.min(16, bx.w / 2) },
               ]}
-            >
-              <Text style={styles.ghostText} numberOfLines={1}>
-                {label}
-                {sl.optional ? ' · Bonus' : ''}
-              </Text>
-            </View>
+            />
           );
         })}
+      {ghostsOn &&
+        tags.map((t) => (
+          <View key={`tag-${t.id}`} pointerEvents="none" style={[styles.slotTag, { left: t.left, top: t.top }]}>
+            <Text style={styles.slotTagText}>{t.text}</Text>
+          </View>
+        ))}
+
+      {hint ? (
+        <View pointerEvents="none" style={[styles.hintToast, { width: bw - 24 }]}>
+          <Ionicons name="information-circle" size={16} color="#3A2B1A" />
+          <Text style={styles.hintText}>{hint}</Text>
+        </View>
+      ) : null}
 
       {/* tray dock */}
       <View style={[styles.tray, { top: trayTop, width: bw, height: trayHeaderH + rows * cell + 6 }]}>
         <View style={styles.trayHeader}>
           <Ionicons name="albums-outline" size={12} color={BROWN} />
-          <Text style={styles.trayHeaderText}>ITEM TRAY</Text>
+          <Text style={styles.trayHeaderText}>
+            ITEM TRAY{ghostsOn ? ' · PICK ONE UP TO SEE WHERE IT GOES' : ''}
+          </Text>
         </View>
       </View>
+
+      {/* the name of each piece, under its place in the tray */}
+      {items.map((it, i) =>
+        placed[it.id] ? null : (
+          <Text
+            key={`name-${it.id}`}
+            pointerEvents="none"
+            numberOfLines={2}
+            style={[styles.trayName, { left: (i % cols) * cell, top: trayBodyTop + Math.floor(i / cols) * cell + cell - 24, width: cell }]}
+          >
+            {LABEL(it.kind)}
+          </Text>
+        )
+      )}
 
       {items.map((it, i) => {
         const dim = SIZE[SKEY(it.kind)];
@@ -406,8 +582,8 @@ function Arena({ level, mode, bw, cols, peek, onMistake, onComplete, onProgress 
         const h = Math.max(dim.h * s, 56);
         const col = i % cols;
         const row = Math.floor(i / cols);
-        const home = { x: (col + 0.5) * cell - w / 2, y: trayBodyTop + (row + 0.5) * cell - h / 2 };
-        const trayScale = Math.min(1, (cell - 16) / Math.max(dim.w * s, dim.h * s));
+        const home = { x: (col + 0.5) * cell - w / 2, y: trayBodyTop + (row + 0.5) * cell - h / 2 - 10 };
+        const trayScale = Math.min(1, (cell - 36) / Math.max(dim.w * s, dim.h * s));
         return (
           <Piece
             key={it.id}
@@ -445,6 +621,7 @@ export default function TableSettingGame() {
   const [mistakes, setMistakes] = useState(0);
   const [hints, setHints] = useState(0);
   const [peek, setPeek] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [best, setBest] = useState<Record<string, number>>({});
   const [lastStars, setLastStars] = useState(0);
@@ -469,6 +646,23 @@ export default function TableSettingGame() {
 
   const level = LEVELS[levelIdx];
 
+  // Back (button or gesture) inside a level returns to the list of table settings, like the header's back arrow.
+  // Android: the system back button and back gesture both arrive here.
+  useEffect(() => {
+    if (phase === 'menu') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setPhase('menu');
+      return true;
+    });
+    return () => sub.remove();
+  }, [phase]);
+  // iOS: the edge swipe would leave the whole screen (and gets in the way of dragging pieces), so it is
+  // turned off inside a level and works again on the list.
+  const navigation = useNavigation();
+  useEffect(() => {
+    navigation.setOptions({ gestureEnabled: phase === 'menu' });
+  }, [navigation, phase]);
+
   function startLevel(idx: number) {
     playSfx('tap');
     setLevelIdx(idx);
@@ -482,9 +676,17 @@ export default function TableSettingGame() {
     setMistakes(0);
     setHints(0);
     setPeek(false);
+    setShowSteps(false);
     setProgress({ done: 0, total: LEVELS[levelIdx].items.length });
     setRound((r) => r + 1);
     setPhase('play');
+  }
+
+  // the written steps of the level; in Challenge mode reading them counts as a peek
+  function openSteps() {
+    playSfx('tap');
+    if (mode === 'challenge' && !showSteps) setHints((x) => x + 1);
+    setShowSteps(true);
   }
 
   function doPeek() {
@@ -508,9 +710,11 @@ export default function TableSettingGame() {
   }, [mode, mistakes, hints, level.key, storeKey]);
 
   // ----- responsive board size: fits the screen height and width
-  const cols = 4;
+  const cols = level.items.length > 16 ? 6 : level.items.length > 10 ? 5 : 4;
   const rows = Math.ceil(level.items.length / cols);
-  const fixedH = insets.top + insets.bottom + 56 + 68 + 38;
+  // the level's steps are written under the board in Guided mode: leave room for them
+  const stepsH = mode === 'guided' ? Math.ceil((level.blurb.length * 6.6) / Math.max(200, Math.min(sw - 24, 560))) * 17 + 6 : 0;
+  const fixedH = insets.top + insets.bottom + 72 + 68 + 38 + stepsH; // header (title + up to 2 lines), info row, tip, steps
   const bwByH = (sh - fixedH - 36) / (CANVAS_H / CANVAS_W + rows / cols);
   const bw = Math.round(Math.max(240, Math.min(sw - 24, 560, bwByH)));
 
@@ -543,7 +747,7 @@ export default function TableSettingGame() {
         </TouchableOpacity>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.headerTitle} numberOfLines={1}>Table Setting Studio</Text>
-          <Text style={styles.headerSub} numberOfLines={1}>
+          <Text style={styles.headerSub} numberOfLines={2}>
             {phase === 'menu' ? `${clearedLevels}/${LEVELS.length} settings cleared` : `Level ${levelIdx + 1} · ${level.title}`}
           </Text>
         </View>
@@ -623,7 +827,7 @@ export default function TableSettingGame() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.modeBtnTitle}>Guided Mode</Text>
-                <Text style={styles.modeBtnSub}>Outlines show where things go (up to 2 stars)</Text>
+                <Text style={styles.modeBtnSub}>Pick up an item and its spot lights up with its name (up to 2 stars)</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#3A2B1A" />
             </TouchableOpacity>
@@ -634,7 +838,7 @@ export default function TableSettingGame() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.modeBtnTitle, { color: '#fff' }]}>Challenge Mode</Text>
-                <Text style={[styles.modeBtnSub, { color: 'rgba(255,255,255,0.82)' }]}>Set from memory · Earn up to 3 stars</Text>
+                <Text style={[styles.modeBtnSub, { color: 'rgba(255,255,255,0.82)' }]}>Set from memory · Earn up to 3 stars · Peek or Steps costs a star</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={GOLD} />
             </TouchableOpacity>
@@ -655,6 +859,15 @@ export default function TableSettingGame() {
               <Text style={styles.infoText}>{progress.done}/{progress.total}</Text>
             </View>
             <View style={{ flex: 1 }} />
+            <TouchableOpacity
+              style={styles.stepsBtn}
+              onPress={openSteps}
+              accessibilityRole="button"
+              accessibilityLabel="Show how to set this table"
+            >
+              <Ionicons name="list" size={14} color={BROWN} />
+              <Text style={styles.infoText}>Steps</Text>
+            </TouchableOpacity>
             {mode === 'challenge' ? (
               <TouchableOpacity
                 style={[styles.peekBtn, peek && { opacity: 0.65 }]}
@@ -688,11 +901,32 @@ export default function TableSettingGame() {
             onProgress={(d, t) => setProgress({ done: d, total: t })}
           />
 
+          {showSteps && (
+            <TouchableOpacity
+              style={styles.stepsOverlay}
+              activeOpacity={1}
+              onPress={() => setShowSteps(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Close the steps"
+            >
+              <FadeIn style={[styles.stepsCard, { width: bw }]}>
+                <View style={styles.stepsHead}>
+                  <Text style={styles.stepsKicker}>LEVEL {levelIdx + 1} · HOW TO SET THIS TABLE</Text>
+                  <Ionicons name="close" size={18} color={BROWN} />
+                </View>
+                <Text style={styles.stepsTitle}>{level.title}</Text>
+                <Text style={styles.stepsBody}>{level.blurb}</Text>
+                <Text style={styles.stepsFoot}>Tap anywhere to go back to the table.</Text>
+              </FadeIn>
+            </TouchableOpacity>
+          )}
+
           <Text style={styles.tip} numberOfLines={2}>
             {mode === 'guided'
-              ? 'Drag items from the tray onto the dashed guides.'
-              : 'Place each item from memory · Peek costs a star.'}
+              ? 'Pick up an item: its spot lights up and shows its name.'
+              : 'Place each item from memory · Peek or Steps costs a star.'}
           </Text>
+          {mode === 'guided' && <Text style={[styles.tipSteps, { width: bw }]}>{level.blurb}</Text>}
         </View>
       )}
 
@@ -954,6 +1188,39 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(92, 44, 22, 0.12)',
   },
+  stepsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#fff',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(92, 44, 22, 0.12)',
+  },
+  stepsOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 150,
+    alignItems: 'center',
+    paddingTop: 52,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  stepsCard: {
+    backgroundColor: '#FFFDF8',
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1.5,
+    borderColor: GOLD,
+    borderBottomWidth: 4,
+    borderBottomColor: 'rgba(92, 44, 22, 0.18)',
+  },
+  stepsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  stepsKicker: { flex: 1, fontSize: 10, fontWeight: '900', color: ORANGE, letterSpacing: 0.9 },
+  stepsTitle: { fontSize: 17, fontWeight: '900', color: BROWN, marginTop: 4 },
+  stepsBody: { fontSize: 14, color: BROWN, lineHeight: 20, marginTop: 6, fontWeight: '600' },
+  stepsFoot: { fontSize: 11, color: MUTED, fontWeight: '700', marginTop: 10 },
+  tipSteps: { fontSize: 12, color: BROWN, fontWeight: '600', marginTop: 4, textAlign: 'center', lineHeight: 17 },
   tip: { fontSize: 12, color: MUTED, fontWeight: '700', marginTop: 8, textAlign: 'center', paddingHorizontal: 20 },
 
   table: {
@@ -986,16 +1253,51 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     paddingHorizontal: 4,
   },
+  ghostDim: { opacity: 0.3 },
+  ghostLit: {
+    borderColor: GOLD,
+    borderStyle: 'solid',
+    borderWidth: 3,
+    backgroundColor: 'rgba(245, 185, 33, 0.28)',
+  },
+  slotTag: {
+    position: 'absolute',
+    zIndex: 90,
+    backgroundColor: '#FFFDF7',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderWidth: 1.5,
+    borderColor: GOLD,
+  },
+  slotTagText: { fontSize: 11, fontWeight: '900', color: BROWN },
+  hintToast: {
+    position: 'absolute',
+    top: 10,
+    left: 12,
+    zIndex: 95,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: GOLD,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  hintText: { flex: 1, fontSize: 12, fontWeight: '800', color: '#3A2B1A' },
+  trayName: {
+    position: 'absolute',
+    zIndex: 1,
+    textAlign: 'center',
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: '800',
+    color: BROWN,
+    paddingHorizontal: 2,
+  },
   ghostOptional: {
     borderColor: 'rgba(255, 224, 102, 0.9)',
     backgroundColor: 'rgba(245, 185, 33, 0.16)',
-  },
-  ghostText: {
-    fontSize: 10,
-    fontWeight: '900',
-    color: '#fff',
-    textShadowColor: 'rgba(0,0,0,0.55)',
-    textShadowRadius: 3,
   },
   tray: {
     position: 'absolute',
