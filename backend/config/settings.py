@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     "apps.rewards",
     "apps.submissions",
     "apps.notifications",
+    "apps.feedback",
 ]
 
 CLOUDINARY_STORAGE = {
