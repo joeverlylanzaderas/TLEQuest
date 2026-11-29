@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   LayoutDashboard, BookOpen, Users, ChartColumn, Settings, LogOut, Menu, X, Sliders,
-  ClipboardList, PanelLeftClose, PanelLeftOpen,
+  ClipboardList, PanelLeftClose, PanelLeftOpen, MessageSquareText,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import fullLogo from '../assets/tlequest-logo3.png';
@@ -15,6 +15,7 @@ const MAIN_ITEMS = [
   { to: '/classes', label: 'Classes', icon: BookOpen },
   { to: '/users', label: 'Users', icon: Users },
   { to: '/reports', label: 'Insights', icon: ChartColumn },
+  { to: '/feedback', label: 'App Feedback', icon: MessageSquareText },
 ];
 const SETTINGS_ITEMS = [
   { to: '/system-settings', label: 'System Settings', icon: Sliders },

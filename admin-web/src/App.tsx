@@ -14,6 +14,7 @@ const ChangePassword = lazy(() => import('./pages/ChangePassword'));
 const Reports = lazy(() => import('./pages/Reports'));
 const SystemSettingsPage = lazy(() => import('./pages/SystemSettings'));
 const AuditLogPage = lazy(() => import('./pages/AuditLog'));
+const FeedbackPage = lazy(() => import('./pages/Feedback'));
 
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
@@ -48,6 +49,7 @@ function AppRoutes() {
         <Route path="/change-password" element={<ChangePassword />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/system-settings" element={<SystemSettingsPage />} />
+        <Route path="/feedback" element={<FeedbackPage />} />
         <Route path="/audit-log" element={<AuditLogPage />} />
       </Route>
 
