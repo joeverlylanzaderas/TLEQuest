@@ -237,6 +237,21 @@ class QuestProgressDetailSerializer(QuestProgressSerializer):
     def get_steps(self, obj):
         quest = obj.quest_assignment.quest
         completions = {sc.quest_step_id: sc for sc in obj.step_completions.all()}
+
+        # Points per step (what the step is worth, and what this student already got for it).
+        # Final-step points and badges are held until the teacher reviews the final output.
+        from apps.rewards.models import QuestStepReward, StudentReward, Reward
+        from apps.rewards.services import is_held_reward
+        step_rewards = {}
+        for sr in QuestStepReward.objects.filter(quest_step__quest=quest).select_related("reward", "quest_step"):
+            step_rewards.setdefault(sr.quest_step_id, []).append(sr)
+        earned = {}
+        for row in StudentReward.objects.filter(
+            student_id=obj.student_id, quest_step_reward__quest_step__quest=quest,
+        ).values("quest_step_reward__quest_step_id", "points_awarded"):
+            sid = row["quest_step_reward__quest_step_id"]
+            earned[sid] = earned.get(sid, 0) + (row["points_awarded"] or 0)
+
         result = []
         previous_completed = True  # the first step is never locked
 
@@ -254,8 +269,13 @@ class QuestProgressDetailSerializer(QuestProgressSerializer):
             else:
                 step_status = "locked"
 
+            rewards = step_rewards.get(step.id, [])
             result.append({
                 "id": step.id,
+                "points": sum(sr.awarded_points for sr in rewards),
+                "points_earned": earned.get(step.id, 0),
+                "points_held": any(is_held_reward(sr) and sr.awarded_points for sr in rewards),
+                "has_badge": any(sr.reward.reward_type == Reward.RewardType.BADGE for sr in rewards),
                 "step_order": step.step_order,
                 "title": step.title,
                 "instruction": step.instruction,

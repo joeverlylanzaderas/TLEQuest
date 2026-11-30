@@ -82,3 +82,38 @@ class CreateAndAssignFlowTests(APITestCase):
         r = self.client.patch(f"/api/assignments/assignments/{aid}/", {"start_date": None}, format="json")
         self.assertEqual(r.status_code, 200)
         self.assertIsNone(r.json()["start_date"])
+
+
+class StepPointsInDetailTests(CreateAndAssignFlowTests):
+    """The progress detail lists what each step is worth, so the app can show points on every step."""
+
+    def test_each_step_reports_its_points(self):
+        from apps.quests.models import QuestStep
+        from apps.rewards.models import Reward, QuestStepReward
+        qid = self.create_published_quest()  # one final step (order 1)
+        self.client.force_authenticate(self.teacher)
+        r = self.client.post(f"/api/quests/quests/{qid}/steps/", {
+            "step_order": 2, "title": "b", "instruction": "b", "is_final_step": False, "is_required": True}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        # the server keeps exactly one final step (the last one); use whatever it chose
+        final = QuestStep.objects.get(quest_id=qid, is_final_step=True)
+        normal = QuestStep.objects.filter(quest_id=qid, is_final_step=False).first()
+        pts = Reward.objects.create(reward_name="P", reward_type="points", points_value=10)
+        badge = Reward.objects.create(reward_name="B", reward_type="badge", points_value=0)
+        QuestStepReward.objects.create(quest_step=normal, reward=pts)
+        QuestStepReward.objects.create(quest_step=final, reward=pts, points_override=25)
+        QuestStepReward.objects.create(quest_step=final, reward=badge)
+
+        r = self.client.post("/api/assignments/assign/", {"quest": qid, "quest_mode": "group"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        pid = self.student_progress()[0]["id"]
+        r = self.client.get(f"/api/assignments/progress/{pid}/")
+        self.assertEqual(r.status_code, 200, r.content)
+        steps = {s["id"]: s for s in r.json()["steps"]}
+        self.assertEqual(steps[normal.id]["points"], 10)
+        self.assertFalse(steps[normal.id]["points_held"])
+        self.assertFalse(steps[normal.id]["has_badge"])
+        self.assertEqual(steps[final.id]["points"], 25)
+        self.assertTrue(steps[final.id]["points_held"])
+        self.assertTrue(steps[final.id]["has_badge"])
+        self.assertEqual(steps[final.id]["points_earned"], 0)
