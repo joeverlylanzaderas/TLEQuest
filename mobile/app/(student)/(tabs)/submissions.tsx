@@ -1,75 +1,113 @@
 // mobile/app/(student)/(tabs)/submissions.tsx
-import React, { useCallback, useMemo, useState } from 'react';
+// Submissions in the café style (SubmissionsV2 canvas): compact list, details on their own screen.
+//   - top: back button, "Submissions" + "your group's finished work"
+//   - Waiting / Reviewed tabs (sliding pill)
+//   - one paper card per submission: photo polaroid, quest title, date, AI stamp, teacher stars (reviewed),
+//     a REDO stamp when the teacher asked for a new photo; tap → /submission/[id]
+// Sizes scale with the phone width; all motion runs on the native driver.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, TouchableOpacity, RefreshControl, StyleSheet, Image, Modal,
+  View, Text, Image, RefreshControl, StyleSheet, Animated, Pressable, useWindowDimensions, Platform,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { T } from '../../../src/theme/theme';
+import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { refreshClasses, inSelectedClass, useClassScope } from '../../../src/utils/selectedClass';
-import AppHeader from '../../../src/components/AppHeader';
-import { FadeIn, PressableScale } from '../../../src/components/Motion';
+import { FadeIn, PressableScale, motionReduced } from '../../../src/components/Motion';
 import { useAuth } from '../../../src/context/AuthContext';
 import { getSubmissions } from '../../../src/api/submissions';
 import { Submission } from '../../../src/types/submissions';
 import { NAV_CLEARANCE } from '../../../src/components/FloatingTabBar';
+import { CAFE_BG } from '../../../src/components/CafeLoader';
 import BlockLoader from '../../../src/components/BlockLoader';
+import { rememberSubmissions, isLatestFor, formatWhen } from '../../../src/utils/submissionCache';
+import { COLORS, FONT } from '../../../src/theme/theme';
 
-const GOLD = T('#F5B921');
-const CREAM = T('#F5EDD8');
-const BROWN = T('#5C2C16');
-const MUTED = T('#8A6A2A');
-const ORANGE = T('#EA580C');
-const GREEN = '#22C55E';
-const DARK_GREEN = '#15803D';
+const MAX_CONTENT_W = 560;
+type Tab = 'waiting' | 'reviewed';
 
-type Filter = 'all' | 'reviewed' | 'waiting';
-const FILTERS: { key: Filter; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
-  { key: 'all', label: 'All', icon: 'albums-outline' },
-  { key: 'reviewed', label: 'Reviewed', icon: 'checkmark-done-outline' },
-  { key: 'waiting', label: 'Waiting', icon: 'hourglass-outline' },
-];
-
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('en-US', {
-    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-  });
-}
-
-function prettyResult(r: string): string {
-  return r.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
-}
-
-function Stars({ rating }: { rating: number }) {
+function Stars({ n, size }: { n: number; size: number }) {
   return (
-    <View style={{ flexDirection: 'row', gap: 2 }}>
-      {[1, 2, 3, 4, 5].map((n) => (
-        <Ionicons key={n} name={n <= rating ? 'star' : 'star-outline'} size={16} color={GOLD} />
+    <View style={{ flexDirection: 'row', gap: 1 }} accessible accessibilityLabel={`${n} out of 5 stars from your teacher`}>
+      {[1, 2, 3, 4, 5].map((i) => (
+        <Ionicons key={i} name={i <= n ? 'star' : 'star-outline'} size={size} color={i <= n ? COLORS.gold : COLORS.goldDark} />
       ))}
+    </View>
+  );
+}
+
+function Stamp({ text, color, size, tilt = '-3deg' }: { text: string; color: string; size: number; tilt?: string }) {
+  return (
+    <View style={[styles.stamp, { borderColor: color, transform: [{ rotate: tilt }] }]}>
+      <Text style={[styles.stampText, { color, fontSize: size }]} numberOfLines={1}>{text}</Text>
+    </View>
+  );
+}
+
+function Tabs({ value, onChange, counts, k }: { value: Tab; onChange: (t: Tab) => void; counts: Record<Tab, number>; k: number }) {
+  const [w, setW] = useState(0);
+  const half = w / 2;
+  const x = useRef(new Animated.Value(value === 'waiting' ? 0 : 1)).current;
+  useEffect(() => {
+    const to = value === 'waiting' ? 0 : 1;
+    if (motionReduced()) { x.setValue(to); return; }
+    Animated.spring(x, { toValue: to, useNativeDriver: true, speed: 18, bounciness: 5 }).start();
+  }, [value, x]);
+  const H = Math.max(44, Math.round(44 * k));
+  return (
+    <View style={styles.tabs} accessibilityRole="tablist">
+      <View style={{ flexDirection: 'row' }} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+        {half > 0 ? (
+          <Animated.View
+            style={[styles.tabThumb, { width: half, height: H, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, half] }) }] }]}
+          />
+        ) : null}
+        {(['waiting', 'reviewed'] as const).map((t) => {
+          const on = value === t;
+          return (
+            <Pressable
+              key={t}
+              onPress={() => onChange(t)}
+              style={[styles.tabBtn, { height: H }]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+            >
+              <Text style={[styles.tabText, { fontSize: Math.round(14 * k), color: on ? COLORS.ink : '#EAD9BC' }]} numberOfLines={1}>
+                {t === 'waiting' ? 'Waiting' : 'Reviewed'} ({counts[t]})
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 export default function StudentSubmissions() {
   const { user } = useAuth();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const scope = useClassScope();
+  const { width: winW, height: winH } = useWindowDimensions();
+  const contentW = Math.min(winW, MAX_CONTENT_W);
+  const k = Math.max(0.82, Math.min(contentW / 390, 1.22));
+  const s = (v: number) => Math.round(v * k);
+  const pad = s(16);
+
   const [submissions, setSubmissions] = useState<Submission[]>([]);
-  const [zoomUri, setZoomUri] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [tab, setTab] = useState<Tab>('waiting');
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const pickedTab = useRef(false);
 
   const load = useCallback(async () => {
     setError('');
     try {
-      const [, s] = await Promise.all([
-        refreshClasses(user!.id),
-        getSubmissions(),
-      ]);
-      setSubmissions(s);
+      const [, list] = await Promise.all([refreshClasses(user!.id), getSubmissions()]);
+      rememberSubmissions(list);
+      setSubmissions(list);
     } catch (e: any) {
       setError(e?.response?.data?.detail || 'Could not load your submissions.');
     }
@@ -78,7 +116,7 @@ export default function StudentSubmissions() {
   useFocusEffect(
     useCallback(() => {
       load().finally(() => setIsLoading(false));
-    }, [load])
+    }, [load]),
   );
 
   async function handleRefresh() {
@@ -87,244 +125,166 @@ export default function StudentSubmissions() {
     setIsRefreshing(false);
   }
 
-  const classSubmissions = useMemo(
-    () => submissions.filter((s) => inSelectedClass(scope, s.group)),
+  const classSubs = useMemo(
+    () => submissions
+      .filter((x) => inSelectedClass(scope, x.group))
+      .sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime()),
     [submissions, scope],
   );
-  const visible = classSubmissions.filter((s) =>
-    filter === 'all' ? true : filter === 'reviewed' ? s.is_reviewed : !s.is_reviewed,
-  );
+  const lists = useMemo(() => ({
+    waiting: classSubs.filter((x) => !x.is_reviewed),
+    reviewed: classSubs.filter((x) => x.is_reviewed),
+  }), [classSubs]);
+
+  // open on Reviewed when nothing is waiting (only the first time; after that the student's pick stays)
+  useEffect(() => {
+    if (pickedTab.current || isLoading) return;
+    pickedTab.current = true;
+    if (lists.waiting.length === 0 && lists.reviewed.length > 0) setTab('reviewed');
+  }, [isLoading, lists.waiting.length, lists.reviewed.length]);
+
+  const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/(student)/(tabs)/home' as any));
+  const shown = lists[tab];
 
   return (
     <View style={styles.screen}>
-      {/* Same header as Home */}
-      <AppHeader role="student" />
+      {/* fixed café background */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Image source={CAFE_BG} resizeMode="cover" style={{ width: winW, height: winH }} fadeDuration={0} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(36,22,14,0.66)' }]} />
+      </View>
+
+      {/* header */}
+      <View style={{ paddingTop: insets.top + s(8), alignItems: 'center' }}>
+        <View style={{ width: contentW, paddingHorizontal: pad }}>
+          <View style={[styles.row, { gap: s(12) }]}>
+            <PressableScale
+              onPress={goBack}
+              scaleTo={0.9}
+              style={[styles.backBtn, { width: Math.max(44, s(44)), height: Math.max(44, s(44)), borderRadius: Math.max(22, s(22)) }]}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+            >
+              <Ionicons name="chevron-back" size={s(22)} color={COLORS.ink} />
+            </PressableScale>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={[styles.title, { fontSize: s(26) }]} numberOfLines={1} adjustsFontSizeToFit>Submissions</Text>
+              <Text style={[styles.subtitle, { fontSize: s(18), lineHeight: s(21) }]} numberOfLines={1}>your group’s finished work</Text>
+            </View>
+          </View>
+          {!isLoading ? (
+            <View style={{ marginTop: s(16) }}>
+              <Tabs value={tab} onChange={setTab} counts={{ waiting: lists.waiting.length, reviewed: lists.reviewed.length }} k={k} />
+            </View>
+          ) : null}
+        </View>
+      </View>
 
       {isLoading ? (
-        <View style={styles.centered}>
-          <BlockLoader />
-        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><BlockLoader light size={44} /></View>
       ) : (
-        <ScrollView
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: NAV_CLEARANCE + Math.min(insets.bottom, 8) }]}
+        <Animated.ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ alignItems: 'center', paddingTop: s(20), paddingBottom: NAV_CLEARANCE + s(12) }}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} tintColor={BROWN} />}
+          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} tintColor={COLORS.goldLight} colors={[COLORS.red]} />}
         >
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
+          <View style={{ width: contentW, paddingHorizontal: pad, gap: s(14) }}>
+            {error ? (
+              <View style={styles.errorBox}><Text style={[styles.errorText, { fontSize: s(13) }]}>{error}</Text></View>
+            ) : null}
 
-          <View style={styles.titleRow}>
-            <View style={styles.titleIcon}>
-              <Ionicons name="camera" size={20} color="#fff" />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.pageTitle} numberOfLines={1} maxFontSizeMultiplier={1.2}>Submissions</Text>
-              <Text style={styles.pageSub} numberOfLines={1} maxFontSizeMultiplier={1.2}>Your group's finished work</Text>
-            </View>
-          </View>
-
-          {classSubmissions.length > 0 && (
-            <FadeIn>
-              <View style={styles.filterRow}>
-                {FILTERS.map((f) => {
-                  const on = filter === f.key;
-                  return (
-                    <TouchableOpacity
-                      key={f.key}
-                      onPress={() => setFilter(f.key)}
-                      activeOpacity={0.85}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      style={[styles.chip, on && styles.chipOn]}
-                    >
-                      <Ionicons name={f.icon} size={14} color={on ? '#fff' : BROWN} />
-                      <Text style={[styles.chipText, on && { color: '#fff' }]} maxFontSizeMultiplier={1.15}>{f.label}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </FadeIn>
-          )}
-
-          {classSubmissions.length === 0 ? (
-            <FadeIn>
-              <View style={styles.emptyCard}>
-                <View style={styles.emptyIcon}>
-                  <Ionicons name="camera-outline" size={34} color={ORANGE} />
-                </View>
-                <Text style={styles.emptyTitle}>No submissions yet</Text>
-                <Text style={styles.emptyText}>
-                  When your group leader submits your final output, it will show up here with your teacher's feedback.
+            {shown.length === 0 ? (
+              <FadeIn key={`empty-${tab}`} style={[styles.emptyBoard, { padding: s(20), borderWidth: s(6) }]}>
+                <Ionicons name={classSubs.length === 0 ? 'camera-outline' : tab === 'waiting' ? 'checkmark-done' : 'hourglass-outline'} size={s(32)} color={COLORS.goldLight} />
+                <Text style={[styles.emptyTitle, { fontSize: s(28) }]}>
+                  {classSubs.length === 0 ? 'No photos yet' : tab === 'waiting' ? 'Nothing waiting' : 'No reviews yet'}
                 </Text>
-              </View>
-            </FadeIn>
-          ) : visible.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Ionicons name="search-outline" size={28} color="#B8A671" />
-              <Text style={styles.emptyTitle}>Nothing here</Text>
-              <Text style={styles.emptyText}>No {filter === 'reviewed' ? 'reviewed' : 'waiting'} submissions right now.</Text>
-            </View>
-          ) : (
-            visible.map((s, idx) => {
-              const accepted = s.classifier_result === 'ACCEPTED';
-              return (
-                <FadeIn key={s.id} delay={Math.min(idx, 6) * 80}>
-                  <View style={styles.card}>
-                    <PressableScale onPress={() => setZoomUri(s.image_url)} scaleTo={0.985} accessibilityLabel="View photo larger">
-                      <View style={styles.photoWrap}>
-                        <Image source={{ uri: s.image_url }} style={styles.photo} />
-                        <View style={styles.photoBadges}>
-                          <View style={[styles.photoBadge, { backgroundColor: accepted ? GREEN : ORANGE }]}>
-                            <Ionicons name={accepted ? 'checkmark-circle' : 'alert-circle'} size={13} color="#fff" />
-                            <Text style={styles.photoBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.1}>
-                              {accepted ? 'AI approved' : `AI: ${prettyResult(s.classifier_result)}`}
-                            </Text>
-                          </View>
-                          <View style={[styles.photoBadge, { backgroundColor: s.is_reviewed ? '#3B82F6' : 'rgba(58,43,26,0.78)' }]}>
-                            <Ionicons name={s.is_reviewed ? 'ribbon' : 'hourglass'} size={12} color="#fff" />
-                            <Text style={styles.photoBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.1}>
-                              {s.is_reviewed ? 'Reviewed' : 'Waiting for teacher'}
-                            </Text>
-                          </View>
-                        </View>
-                        <View style={styles.expand}>
-                          <Ionicons name="expand" size={14} color="#fff" />
-                        </View>
+                <Text style={[styles.emptySub, { fontSize: s(14), lineHeight: s(20) }]}>
+                  {classSubs.length === 0
+                    ? 'When your group leader sends your final photo, it shows up here with your teacher’s feedback.'
+                    : tab === 'waiting'
+                      ? 'Your teacher has reviewed everything you sent.'
+                      : 'Reviewed photos will show up here.'}
+                </Text>
+              </FadeIn>
+            ) : (
+              shown.map((sub, idx) => {
+                const accepted = sub.classifier_result === 'ACCEPTED';
+                const aiChecked = !!sub.classifier_result && sub.confidence_score > 0;
+                const redo = sub.is_reviewed && sub.resubmission_requested && isLatestFor(sub, submissions);
+                const tilt = idx % 2 ? '2deg' : '-2deg';
+                return (
+                  <FadeIn key={`${tab}-${sub.id}`} delay={Math.min(idx, 6) * 60}>
+                    <PressableScale
+                      onPress={() => router.push(`/(student)/submission/${sub.id}` as any)}
+                      scaleTo={0.97}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${sub.quest_title}, sent ${formatWhen(sub.submitted_at)}${sub.is_reviewed ? `, reviewed${sub.teacher_rating ? `, ${sub.teacher_rating} stars` : ''}` : ', waiting for your teacher'}`}
+                      style={[
+                        styles.card,
+                        { padding: s(12), paddingLeft: s(14), gap: s(14), borderLeftColor: redo ? COLORS.red : sub.is_reviewed ? COLORS.blue : COLORS.gold },
+                      ]}
+                    >
+                      <View style={[styles.polaroid, { padding: s(4), paddingBottom: s(12), transform: [{ rotate: tilt }] }]}>
+                        <Image source={{ uri: sub.image_url }} style={{ width: s(72), height: s(72), backgroundColor: COLORS.paperInset }} />
                       </View>
-                    </PressableScale>
-
-                    <View style={styles.cardBody}>
-                      <Text style={styles.questTitle} numberOfLines={2} maxFontSizeMultiplier={1.2}>{s.quest_title}</Text>
-
-                      <View style={styles.metaRow}>
-                        <View style={styles.metaItem}>
-                          <Ionicons name="people" size={12} color={MUTED} />
-                          <Text style={styles.meta} numberOfLines={1}>{s.group_name}</Text>
-                        </View>
-                        <View style={styles.metaItem}>
-                          <Ionicons name="person" size={12} color={MUTED} />
-                          <Text style={styles.meta} numberOfLines={1}>{s.student_name || s.student_username}</Text>
-                        </View>
-                        <View style={styles.metaItem}>
-                          <Ionicons name="time" size={12} color={MUTED} />
-                          <Text style={styles.meta} numberOfLines={1}>{formatDateTime(s.submitted_at)}</Text>
-                        </View>
-                      </View>
-
-                      {s.generated_feedback ? (
-                        <View style={styles.aiBox}>
-                          <View style={styles.noteHead}>
-                            <Ionicons name="sparkles" size={13} color={accepted ? DARK_GREEN : ORANGE} />
-                            <Text style={[styles.noteLabel, { color: accepted ? DARK_GREEN : ORANGE }]}>AI FEEDBACK</Text>
-                          </View>
-                          <Text style={styles.aiFeedback}>{s.generated_feedback}</Text>
-                        </View>
-                      ) : null}
-
-                      {s.is_reviewed && (
-                        <View style={styles.teacherBox}>
-                          <View style={styles.teacherTop}>
-                            <View style={[styles.noteHead, { flexShrink: 1 }]}>
-                              <Ionicons name="school" size={14} color={MUTED} />
-                              <Text style={styles.noteLabel} numberOfLines={1}>TEACHER FEEDBACK</Text>
-                            </View>
-                            {s.teacher_rating ? <Stars rating={s.teacher_rating} /> : null}
-                          </View>
-                          <Text style={styles.teacherText}>
-                            {s.teacher_feedback || 'Your teacher reviewed this without a written comment.'}
-                          </Text>
-                          {s.reviewed_by_username ? (
-                            <Text style={styles.reviewedBy}>by {s.reviewed_by_name || s.reviewed_by_username}</Text>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={[styles.cardTitle, { fontSize: s(16), lineHeight: s(20) }]} numberOfLines={2}>{sub.quest_title}</Text>
+                        <Text style={[styles.when, { fontSize: s(16), lineHeight: s(20) }]} numberOfLines={1}>{formatWhen(sub.submitted_at)}</Text>
+                        <View style={[styles.row, { flexWrap: 'wrap', gap: s(6), marginTop: s(4) }]}>
+                          {aiChecked ? (
+                            <Stamp text={accepted ? 'AI APPROVED' : 'AI: FOR REVIEW'} color={accepted ? COLORS.greenText : COLORS.flagged} size={s(10)} />
                           ) : null}
+                          {redo ? <Stamp text="REDO" color={COLORS.red} size={s(10)} tilt="2deg" /> : null}
+                          {sub.is_reviewed && sub.teacher_rating ? <Stars n={sub.teacher_rating} size={s(13)} /> : null}
                         </View>
-                      )}
-                    </View>
-                  </View>
-                </FadeIn>
-              );
-            })
-          )}
-        </ScrollView>
-      )}
-
-      <Modal visible={zoomUri !== null} transparent animationType="fade" onRequestClose={() => setZoomUri(null)}>
-        <TouchableOpacity style={styles.zoomOverlay} activeOpacity={1} onPress={() => setZoomUri(null)}>
-          {zoomUri && <Image source={{ uri: zoomUri }} style={styles.zoomImage} resizeMode="contain" />}
-          <View style={[styles.zoomClose, { top: insets.top + 12 }]}>
-            <Ionicons name="close" size={22} color="#fff" />
+                      </View>
+                      <Ionicons name="chevron-forward" size={s(18)} color={COLORS.faint} />
+                    </PressableScale>
+                  </FadeIn>
+                );
+              })
+            )}
           </View>
-        </TouchableOpacity>
-      </Modal>
+        </Animated.ScrollView>
+      )}
     </View>
   );
 }
 
+const shadow = (o: number, r: number, y: number, e: number) =>
+  Platform.select({
+    ios: { shadowColor: '#000', shadowOpacity: o, shadowRadius: r, shadowOffset: { width: 0, height: y } },
+    default: { elevation: e },
+  }) as object;
+
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: CREAM },
-  centered: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  scrollContent: { padding: 16, paddingTop: 18, width: '100%', maxWidth: 620, alignSelf: 'center' },
-  errorText: { color: '#B3261E', marginBottom: 12, fontSize: 13 },
+  screen: { flex: 1, backgroundColor: COLORS.woodDark },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  backBtn: { backgroundColor: COLORS.paper, alignItems: 'center', justifyContent: 'center', ...shadow(0.3, 4, 2, 4) },
+  title: { fontFamily: FONT.display, color: COLORS.paper },
+  subtitle: { fontFamily: FONT.chalk, color: COLORS.goldLight },
 
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
-  titleIcon: {
-    width: 44, height: 44, borderRadius: 14, backgroundColor: ORANGE, alignItems: 'center', justifyContent: 'center',
-    borderBottomWidth: 3, borderBottomColor: 'rgba(0,0,0,0.2)',
-  },
-  pageTitle: { fontSize: 26, fontWeight: '900', color: BROWN },
-  pageSub: { fontSize: 12, fontWeight: '700', color: MUTED, marginTop: 1 },
+  tabs: { padding: 4, borderRadius: 12, backgroundColor: COLORS.ink },
+  tabThumb: { position: 'absolute', left: 0, top: 0, borderRadius: 9, backgroundColor: COLORS.chalk },
+  tabBtn: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  tabText: { fontFamily: FONT.heavy, includeFontPadding: false },
 
-  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
-  chip: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: 14, height: 36,
-    borderWidth: 2, borderColor: 'rgba(92,44,22,0.12)',
-  },
-  chipOn: { backgroundColor: BROWN, borderColor: BROWN },
-  chipText: { fontSize: 13, fontWeight: '800', color: BROWN },
-
-  emptyCard: {
-    backgroundColor: '#fff', borderRadius: 22, padding: 26, alignItems: 'center', gap: 8, marginTop: 8,
-    borderWidth: 2, borderColor: 'rgba(92,44,22,0.08)', borderBottomWidth: 4,
-  },
-  emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#FFF1DC', alignItems: 'center', justifyContent: 'center' },
-  emptyTitle: { fontSize: 16, fontWeight: '900', color: BROWN },
-  emptyText: { color: MUTED, fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  errorBox: { backgroundColor: COLORS.paper, borderRadius: 8, padding: 10, borderLeftWidth: 4, borderLeftColor: COLORS.red },
+  errorText: { fontFamily: FONT.bold, color: COLORS.redLabel },
 
   card: {
-    backgroundColor: '#fff', borderRadius: 22, overflow: 'hidden', marginBottom: 16,
-    borderWidth: 2, borderColor: 'rgba(92,44,22,0.1)', borderBottomWidth: 5,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.12, shadowRadius: 10, elevation: 4,
+    flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.paper, borderRadius: 4, borderLeftWidth: 5,
+    ...shadow(0.45, 10, 6, 7),
   },
-  photoWrap: { width: '100%', aspectRatio: 4 / 3, backgroundColor: T('#EADEC9') },
-  photo: { width: '100%', height: '100%' },
-  photoBadges: { position: 'absolute', top: 10, left: 10, right: 44, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  photoBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, maxWidth: '100%' },
-  photoBadgeText: { color: '#fff', fontSize: 11, fontWeight: '900', flexShrink: 1 },
-  expand: {
-    position: 'absolute', top: 10, right: 10, width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(58,43,26,0.7)',
-    alignItems: 'center', justifyContent: 'center',
-  },
+  polaroid: { backgroundColor: '#FFFDF7', ...shadow(0.3, 4, 3, 4) },
+  cardTitle: { fontFamily: FONT.display, color: COLORS.ink },
+  when: { fontFamily: FONT.chalk, color: COLORS.label },
+  stamp: { backgroundColor: '#FFFDF7', borderWidth: 2, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 1 },
+  stampText: { fontFamily: FONT.heavy, letterSpacing: 1, includeFontPadding: false },
 
-  cardBody: { padding: 14 },
-  questTitle: { fontSize: 17, fontWeight: '900', color: T('#7c2d12') },
-  metaRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 4, marginTop: 6 },
-  metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%', flexShrink: 1 },
-  meta: { fontSize: 11, fontWeight: '700', color: MUTED, flexShrink: 1 },
-
-  aiBox: { backgroundColor: '#F7F3EA', borderRadius: 14, padding: 12, marginTop: 12 },
-  noteHead: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 },
-  noteLabel: { fontSize: 10, fontWeight: '900', color: MUTED, letterSpacing: 0.8, flexShrink: 1 },
-  aiFeedback: { fontSize: 13, color: '#5A5A5A', lineHeight: 19 },
-
-  teacherBox: {
-    backgroundColor: '#FFF7D6', borderRadius: 14, padding: 12, marginTop: 10, borderLeftWidth: 4, borderLeftColor: GOLD,
-  },
-  teacherTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 },
-  teacherText: { fontSize: 14, color: BROWN, lineHeight: 20 },
-  reviewedBy: { fontSize: 11, color: MUTED, marginTop: 6, fontStyle: 'italic' },
-
-  zoomOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center', alignItems: 'center' },
-  zoomImage: { width: '100%', height: '80%' },
-  zoomClose: {
-    position: 'absolute', right: 16, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center', justifyContent: 'center',
-  },
+  emptyBoard: { alignItems: 'center', gap: 8, borderRadius: 10, backgroundColor: COLORS.chalkboard, borderColor: COLORS.woodFrame, ...shadow(0.35, 10, 6, 7) },
+  emptyTitle: { fontFamily: FONT.chalk, color: COLORS.goldLight, textAlign: 'center' },
+  emptySub: { fontFamily: FONT.body, color: COLORS.chalkMuted, textAlign: 'center' },
 });

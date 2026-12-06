@@ -1,37 +1,49 @@
 // mobile/app/(student)/join-class.tsx
-// "Join a class": the student types the invite code their teacher shared.
+// "Join a class" in the café style: Mateo holds out his hand, a chalkboard asks for the invite code,
+// the code is typed on a paper slip in big letters, and a red "Join class" button sends it.
+// Wrong code: the board shakes and the error is chalked in pink.
 import React, { useEffect, useState } from 'react';
 import {
-  Animated, View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView,
+  Animated, View, Text, TextInput, StyleSheet, ActivityIndicator, ScrollView, Image, Pressable, useWindowDimensions, Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { T } from '../../src/theme/theme';
 import { useAuth } from '../../src/context/AuthContext';
 import { useToast } from '../../src/components/Toast';
 import KeyboardSafe from '../../src/components/KeyboardSafe';
 import { FadeIn, PressableScale, useShake } from '../../src/components/Motion';
 import { joinClass } from '../../src/api/classrooms';
 import { refreshClasses, selectClass } from '../../src/utils/selectedClass';
-import { TOP_GAP } from '../../src/theme/layout';
+import { CAFE_BG } from '../../src/components/CafeLoader';
+import { MATEO } from '../../src/components/MateoPoses';
+import { COLORS, FONT } from '../../src/theme/theme';
 
-const PAGE = T('#F5EDD8');
-const BROWN = T('#5C2C16');
-const GOLD = T('#F5B921');
-const MUTED = T('#8A6A2A');
-const LINK = T('#EA580C');
-const SOFT = T('#FFF1C7');
+const MAX_CONTENT_W = 520;
+
+const shadow = (o: number, r: number, y: number, e: number) =>
+  Platform.select({
+    ios: { shadowColor: '#000', shadowOpacity: o, shadowRadius: r, shadowOffset: { width: 0, height: y } },
+    default: { elevation: e },
+  }) as object;
 
 export default function JoinClassScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const toast = useToast();
+  const insets = useSafeAreaInsets();
+  const { width: winW, height: winH } = useWindowDimensions();
+  const contentW = Math.min(winW, MAX_CONTENT_W);
+  const k = Math.max(0.82, Math.min(contentW / 390, 1.2));
+  const s = (v: number) => Math.round(v * k);
+  const pad = s(16);
+
   const [code, setCode] = useState('');
+  const [focused, setFocused] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
   const [error, setError] = useState('');
   const { shakeStyle, shake } = useShake();
-  useEffect(() => { if (error) shake(); }, [error]);
+  useEffect(() => { if (error) shake(); }, [error]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleJoin() {
     const value = code.trim().toUpperCase();
@@ -54,77 +66,133 @@ export default function JoinClassScreen() {
         e?.response?.data?.detail ||
         e?.response?.data?.non_field_errors?.[0] ||
         e?.response?.data?.invite_code?.[0] ||
-        'Could not join the class. Check the code and try again.'
+        'Could not join the class. Check the code and try again.',
       );
     } finally {
       setIsJoining(false);
     }
   }
 
+  const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/(student)/(tabs)/home' as any));
+  const mateoH = Math.round(Math.min(winH * 0.24, s(190)));
+
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
+    <View style={styles.screen}>
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Image source={CAFE_BG} resizeMode="cover" style={{ width: winW, height: winH }} fadeDuration={0} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(36,22,14,0.7)' }]} />
+      </View>
+
       <KeyboardSafe style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => router.back()} accessibilityLabel="Back">
-            <Ionicons name="arrow-back" size={22} color={BROWN} />
-          </TouchableOpacity>
-
-          <FadeIn style={{ gap: 8 }}>
-            <Text style={styles.title}>Join a class</Text>
-            <Text style={styles.sub}>Ask your teacher for the invite code, then type it below.</Text>
-          </FadeIn>
-
-          <FadeIn delay={120}>
-          <Animated.View style={[styles.card, shakeStyle]}>
-            <View style={styles.iconWrap}>
-              <Ionicons name="people" size={30} color={T('#6B4A00')} />
+        <ScrollView
+          contentContainerStyle={{ alignItems: 'center', paddingTop: insets.top + s(8), paddingBottom: insets.bottom + s(40) }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={{ width: contentW, paddingHorizontal: pad }}>
+            {/* header */}
+            <View style={[styles.row, { gap: s(12) }]}>
+              <PressableScale
+                onPress={goBack}
+                scaleTo={0.9}
+                disabled={isJoining}
+                style={[styles.backBtn, { width: Math.max(44, s(44)), height: Math.max(44, s(44)), borderRadius: Math.max(22, s(22)) }]}
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+              >
+                <Ionicons name="chevron-back" size={s(22)} color={COLORS.ink} />
+              </PressableScale>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.title, { fontSize: s(26) }]} numberOfLines={1} adjustsFontSizeToFit>Join a class</Text>
+                <Text style={[styles.subtitle, { fontSize: s(18), lineHeight: s(21) }]} numberOfLines={1}>ask your teacher for the code</Text>
+              </View>
             </View>
-            <Text style={styles.label}>Invite code</Text>
-            <TextInput
-              style={[styles.input, error ? styles.inputError : null]}
-              value={code}
-              onChangeText={(t) => { setCode(t.toUpperCase()); if (error) setError(''); }}
-              placeholder="ABC123"
-              placeholderTextColor="#C9B994"
-              autoCapitalize="characters"
-              autoCorrect={false}
-              maxLength={10}
-              editable={!isJoining}
-              onSubmitEditing={handleJoin}
-              returnKeyType="go"
-            />
-            {error ? <Text style={styles.error}>{error}</Text> : null}
-            <PressableScale containerStyle={{ alignSelf: 'stretch' }} style={[styles.joinBtn, isJoining && { opacity: 0.7 }]} onPress={handleJoin} disabled={isJoining}>
-              {isJoining ? <ActivityIndicator color="#fff" /> : <Text style={styles.joinBtnText}>Join class</Text>}
-            </PressableScale>
-          </Animated.View>
-          </FadeIn>
 
-          <TouchableOpacity onPress={() => router.back()} disabled={isJoining} style={{ alignSelf: 'center', padding: 8 }}>
-            <Text style={styles.cancel}>Cancel</Text>
-          </TouchableOpacity>
+            {/* Mateo */}
+            <FadeIn distance={14} style={{ alignItems: 'center', marginTop: s(16) }}>
+              <Image source={MATEO.openHand} resizeMode="contain" style={{ width: mateoH * (177 / 360), height: mateoH }} accessibilityIgnoresInvertColors />
+            </FadeIn>
+
+            {/* the board */}
+            <FadeIn delay={120}>
+              <Animated.View style={[styles.board, { borderWidth: s(7), padding: s(18), marginTop: -s(6) }, shakeStyle]}>
+                <Text style={[styles.boardKicker, { fontSize: s(12) }]}>INVITE CODE</Text>
+                <Text style={[styles.boardText, { fontSize: s(15), lineHeight: s(21), marginTop: s(4) }]}>
+                  Type the code your teacher shared to join their class.
+                </Text>
+
+                <View style={[styles.slip, { marginTop: s(16), paddingHorizontal: s(10), paddingVertical: s(6) }, focused && styles.slipFocus, !!error && styles.slipError]}>
+                  <TextInput
+                    style={[styles.input, { fontSize: s(30), height: Math.max(56, s(60)), letterSpacing: s(6) }]}
+                    value={code}
+                    onChangeText={(t) => { setCode(t.toUpperCase()); if (error) setError(''); }}
+                    onFocus={() => setFocused(true)}
+                    onBlur={() => setFocused(false)}
+                    placeholder="ABC123"
+                    placeholderTextColor="#CDB894"
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    maxLength={10}
+                    editable={!isJoining}
+                    onSubmitEditing={handleJoin}
+                    returnKeyType="go"
+                    accessibilityLabel="Invite code"
+                  />
+                </View>
+
+                {error ? (
+                  <View style={[styles.row, { gap: s(6), marginTop: s(10), justifyContent: 'center' }]} accessibilityLiveRegion="polite">
+                    <Ionicons name="alert-circle" size={s(16)} color={COLORS.chalkPink} />
+                    <Text style={[styles.error, { fontSize: s(14), lineHeight: s(19) }]}>{error}</Text>
+                  </View>
+                ) : null}
+
+                <PressableScale
+                  onPress={handleJoin}
+                  disabled={isJoining}
+                  containerStyle={{ alignSelf: 'stretch', marginTop: s(16) }}
+                  style={[styles.btn, styles.btnRed, { minHeight: Math.max(50, s(52)) }, isJoining && { opacity: 0.75 }]}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: isJoining, busy: isJoining }}
+                >
+                  {isJoining ? <ActivityIndicator color={COLORS.paper} /> : (
+                    <>
+                      <Ionicons name="enter-outline" size={s(19)} color={COLORS.paper} />
+                      <Text style={[styles.btnText, { fontSize: s(16) }]}>Join class</Text>
+                    </>
+                  )}
+                </PressableScale>
+              </Animated.View>
+            </FadeIn>
+
+            <Pressable onPress={goBack} disabled={isJoining} style={{ alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, marginTop: s(8) }} accessibilityRole="button">
+              <Text style={[styles.cancel, { fontSize: s(15) }, isJoining && { opacity: 0.4 }]}>Cancel</Text>
+            </Pressable>
+          </View>
         </ScrollView>
       </KeyboardSafe>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: PAGE },
-  content: { padding: 20, paddingTop: TOP_GAP, gap: 24, paddingBottom: 60 },
-  backBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 30, fontWeight: '800', color: BROWN },
-  sub: { fontSize: 15, lineHeight: 22, color: MUTED },
-  card: { backgroundColor: '#fff', borderRadius: 24, paddingVertical: 24, paddingHorizontal: 20, alignItems: 'center', gap: 14 },
-  iconWrap: { width: 64, height: 64, borderRadius: 20, backgroundColor: SOFT, alignItems: 'center', justifyContent: 'center' },
-  label: { fontSize: 13, fontWeight: '700', color: BROWN },
-  input: {
-    width: '100%', height: 60, borderRadius: 14, borderWidth: 2, borderColor: GOLD, backgroundColor: PAGE,
-    textAlign: 'center', fontSize: 26, fontWeight: '800', letterSpacing: 6, color: T('#3A2B1A'),
-  },
-  inputError: { borderColor: '#B3261E' },
-  error: { color: '#B3261E', fontSize: 13, textAlign: 'center' },
-  joinBtn: { width: '100%', height: 52, borderRadius: 14, backgroundColor: BROWN, alignItems: 'center', justifyContent: 'center' },
-  joinBtnText: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  cancel: { fontSize: 14, fontWeight: '800', color: LINK },
+  screen: { flex: 1, backgroundColor: COLORS.woodDark },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  backBtn: { backgroundColor: COLORS.paper, alignItems: 'center', justifyContent: 'center', ...shadow(0.3, 4, 2, 4) },
+  title: { fontFamily: FONT.display, color: COLORS.paper },
+  subtitle: { fontFamily: FONT.chalk, color: COLORS.goldLight },
+
+  board: { backgroundColor: COLORS.chalkboard, borderColor: COLORS.woodFrame, borderRadius: 8, ...shadow(0.5, 14, 10, 10) },
+  boardKicker: { fontFamily: FONT.heavy, letterSpacing: 1.6, color: COLORS.chalkMint, textAlign: 'center' },
+  boardText: { fontFamily: FONT.body, color: '#E8E0CC', textAlign: 'center' },
+  slip: { backgroundColor: COLORS.paper, borderRadius: 6, borderWidth: 3, borderColor: COLORS.paper, transform: [{ rotate: '-0.8deg' }] },
+  slipFocus: { borderColor: COLORS.goldLight },
+  slipError: { borderColor: COLORS.chalkPink },
+  input: { fontFamily: FONT.display, color: COLORS.ink, textAlign: 'center', padding: 0 },
+  error: { flexShrink: 1, fontFamily: FONT.bold, color: COLORS.chalkPink, textAlign: 'center' },
+
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10 },
+  btnRed: { backgroundColor: COLORS.red, borderBottomWidth: 4, borderBottomColor: COLORS.redShadow },
+  btnText: { fontFamily: FONT.heavy, color: COLORS.paper, includeFontPadding: false },
+  cancel: { fontFamily: FONT.heavy, color: COLORS.goldLight },
 });

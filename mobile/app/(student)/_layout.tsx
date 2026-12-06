@@ -22,6 +22,7 @@ export default function StudentLayout() {
         <Stack.Screen name="review" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="quest/[id]/overview" />
         <Stack.Screen name="quest/[id]/step/[stepId]" />
+        <Stack.Screen name="submission/[id]" />
       </Stack>
       {/* Shows once, the first time this student gets here after logging in */}
       <WelcomeGuide role="student" />

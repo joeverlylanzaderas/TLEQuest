@@ -7,6 +7,7 @@ import OfflineBanner from '../src/components/OfflineBanner';
 import AnimatedSplash from '../src/components/AnimatedSplash';
 import AlertHost from '../src/components/AlertHost';
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
 
 // keep the (plain cream) native splash up until our animated one is on screen
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -15,6 +16,16 @@ function RootLayoutNav() {
   const { user, isLoading, signOut } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  // Fonts of the default theme (see FONT in src/theme/theme.ts). The files live in assets/fonts (open-source Google Fonts). If they fail to load the app still opens with the system font.
+  const [fontsLoaded, fontError] = useFonts({
+    Fraunces_600SemiBold: require('../assets/fonts/Fraunces_600SemiBold.ttf'),
+    Fraunces_800ExtraBold: require('../assets/fonts/Fraunces_800ExtraBold.ttf'),
+    Nunito_600SemiBold: require('../assets/fonts/Nunito_600SemiBold.ttf'),
+    Nunito_700Bold: require('../assets/fonts/Nunito_700Bold.ttf'),
+    Nunito_800ExtraBold: require('../assets/fonts/Nunito_800ExtraBold.ttf'),
+    CaveatBrush_400Regular: require('../assets/fonts/CaveatBrush_400Regular.ttf'),
+  });
+  const ready = !isLoading && (fontsLoaded || !!fontError);
 
   useEffect(() => {
     if (isLoading) return; // wait until we know if a session exists
@@ -43,8 +54,8 @@ function RootLayoutNav() {
   }, [user, isLoading, segments]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: isLoading ? '#faf6e8' : undefined }}>
-      {!isLoading && (
+    <View style={{ flex: 1, backgroundColor: !ready ? '#faf6e8' : undefined }}>
+      {ready && (
         <View style={{ flex: 1 }}>
           <Slot />
           <OfflineBanner />
@@ -52,7 +63,7 @@ function RootLayoutNav() {
         </View>
       )}
       {/* animated splash, drawn over everything until it has handed over to the login screen */}
-      <AnimatedSplash appReady={!isLoading} toLogo={!user} />
+      <AnimatedSplash appReady={ready} toLogo={!user} />
     </View>
   );
 }

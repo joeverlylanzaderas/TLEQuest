@@ -53,6 +53,14 @@ export interface ProgressStep {
   instruction: string;
   is_final_step: boolean;
   status: StepStatus;
+  /** Points this step is worth (0 = none). Older servers leave these out. */
+  points?: number;
+  /** Points this student already got for this step. */
+  points_earned?: number;
+  /** True when the points come only after the teacher reviews the final output (final step). */
+  points_held?: boolean;
+  /** The step also gives a badge (after the review). */
+  has_badge?: boolean;
   checklist_items: ProgressChecklistItem[];
 }
 

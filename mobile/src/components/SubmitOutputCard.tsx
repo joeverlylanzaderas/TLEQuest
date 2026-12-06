@@ -1,9 +1,10 @@
 // mobile/src/components/SubmitOutputCard.tsx
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, Modal, Image, ActivityIndicator, StyleSheet,
+  View, Text, TouchableOpacity, Modal, Image, ActivityIndicator, StyleSheet, Platform, useWindowDimensions, Alert, Linking,
 } from 'react-native';
-import { T } from '../theme/theme';
+import { COLORS, FONT, AVATAR_PALETTE } from '../theme/theme';
+import { PressableScale } from './Motion';
 import { useCameraPermissions } from 'expo-camera';
 import CameraCapture from './CameraCapture';
 import { useCoachTarget, useScreenTour } from './CoachTour';
@@ -16,9 +17,8 @@ import { getSubmissions } from '../api/submissions';
 import TableSettingReference, { ReferenceButton } from './TableSettingReference';
 import { Submission } from '../types/submissions';
 
-const BROWN = T('#5C2C16');
-const GREEN = '#22C55E';
-const ORANGE = T('#EA580C');
+// Café chalkboard look (QuestOverview canvas)
+const MAX_CONTENT_W = 560;
 
 // When the model can't run (e.g. Expo Go, no dev build), send the photo to the
 // teacher as FOR REVIEW instead of failing. Set to false before the defense so a
@@ -58,8 +58,41 @@ function SubmitTip() {
   return null;
 }
 
+function Stars({ n, size }: { n: number; size: number }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 1 }} accessible accessibilityLabel={`${n} out of 5 stars`}>
+      {[1, 2, 3, 4, 5].map((i) => (
+        <Ionicons key={i} name={i <= n ? 'star' : 'star-outline'} size={size} color={i <= n ? COLORS.gold : COLORS.goldDark} />
+      ))}
+    </View>
+  );
+}
+
+/** Teacher's note on lined notebook paper. */
+function TeacherNote({ stars, note, line, z }: { stars: number; note: string; line: string; z: (v: number) => number }) {
+  return (
+    <View style={[styles.note, { padding: z(12), paddingLeft: z(16) }]}>
+      {/* notebook lines */}
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        {Array.from({ length: 12 }).map((_, i) => (
+          <View key={i} style={[styles.noteLine, { top: z(26) * (i + 1) }]} />
+        ))}
+      </View>
+      <View style={styles.noteHead}>
+        <Text style={[styles.noteKicker, { fontSize: z(11) }]}>YOUR TEACHER’S REVIEW</Text>
+        {stars > 0 ? <Stars n={stars} size={z(20)} /> : null}
+      </View>
+      {note ? <Text style={[styles.noteHand, { fontSize: z(26), lineHeight: z(30), marginTop: z(6) }]}>{note}</Text> : null}
+      <Text style={[styles.noteBody, { fontSize: z(13), lineHeight: z(19), marginTop: z(4) }]}>{line}</Text>
+    </View>
+  );
+}
+
 export default function SubmitOutputCard({ progress }: Props) {
   const target = useCoachTarget();
+  const { width: winW } = useWindowDimensions();
+  const k = Math.max(0.82, Math.min(Math.min(winW, MAX_CONTENT_W) / 390, 1.22));
+  const z = (v: number) => Math.round(v * k);
   const [permission, requestPermission] = useCameraPermissions();
   const [cameraOpen, setCameraOpen] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -103,7 +136,21 @@ export default function SubmitOutputCard({ progress }: Props) {
     if (!permission?.granted) {
       const res = await requestPermission();
       if (!res.granted) {
-        setError('Camera permission is needed to take a photo of your output.');
+        if (!res.canAskAgain) {
+          // Android/iOS stop showing the permission prompt after the camera was denied (twice on Android,
+          // or "Don't allow" on iOS). The only way back is the app's settings page.
+          Alert.alert(
+            'Turn on the camera',
+            'The camera is blocked for TLEQuest. Open Settings › Permissions › Camera and choose "Allow", then come back and tap "Take a photo" again.',
+            [
+              { text: 'Not now', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => { Linking.openSettings().catch(() => {}); } },
+            ],
+          );
+          setError('The camera is blocked. Allow it in your phone’s Settings to take the photo.');
+        } else {
+          setError('Camera permission is needed to take a photo of your output.');
+        }
         return;
       }
     }
@@ -212,58 +259,59 @@ export default function SubmitOutputCard({ progress }: Props) {
     const aiChecked = !!label && score > 0;
     const stars = progress.teacher_rating ?? sub?.teacher_rating ?? 0;
     const note = progress.teacher_feedback || sub?.teacher_feedback || '';
-    const aiColor = accepted ? GREEN : ORANGE;
     return (
-      <View style={styles.card}>
-        <Ionicons name={reviewed ? 'checkmark-circle' : 'time'} size={44} color={reviewed ? GREEN : ORANGE} />
-        <Text style={styles.title}>{reviewed ? 'Quest\nCompleted!' : 'Submitted!'}</Text>
+      <View style={[styles.board, { padding: z(16), borderWidth: z(7) }]}>
+        <Ionicons name={reviewed ? 'ribbon' : 'time-outline'} size={z(34)} color={COLORS.goldLight} />
+        <Text style={[styles.kicker, { fontSize: z(11), color: reviewed ? COLORS.chalkMint : COLORS.chalkMuted }]}>
+          {reviewed ? 'SERVED' : 'SENT TO YOUR TEACHER'}
+        </Text>
+        <Text style={[styles.title, { fontSize: z(38), lineHeight: z(42) }]}>{reviewed ? 'Quest complete!' : 'Submitted!'}</Text>
 
         {/* Your group's submitted output */}
         {sub?.image_url ? (
-          <TouchableOpacity
-            style={{ width: '100%' }}
-            activeOpacity={0.9}
+          <PressableScale
             onPress={() => setZoomOpen(true)}
+            scaleTo={0.97}
             accessibilityRole="button"
             accessibilityLabel="Open the submitted photo in full screen"
+            style={[styles.photoFrame, { padding: z(6), paddingBottom: z(4), marginTop: z(14) }]}
           >
             <Image source={{ uri: sub.image_url }} style={styles.resultPhoto} />
-            <View style={styles.zoomHint}>
-              <Ionicons name="expand-outline" size={14} color="#fff" />
+            <View style={styles.photoCaptionRow}>
+              <Text style={[styles.photoCaption, { fontSize: z(17) }]}>your group’s table</Text>
+              <Ionicons name="expand-outline" size={z(15)} color={COLORS.muted} />
             </View>
-          </TouchableOpacity>
+          </PressableScale>
         ) : null}
 
-        <View style={styles.resultBox}>
-          <Text style={styles.sectionHead}>AI RESULT</Text>
+        {/* AI result on a small paper slip */}
+        <View style={[styles.slip, { padding: z(12), marginTop: z(14) }]}>
+          <Text style={[styles.slipKicker, { fontSize: z(11) }]}>KITCHEN AI</Text>
           {aiChecked ? (
             <>
-              <Text style={[styles.resultLabel, { color: aiColor, marginTop: 2 }]}>{accepted ? 'Accepted' : 'For review'}</Text>
-              <Text style={styles.resultNote}>{feedbackFor(label)}</Text>
+              <View style={[styles.rowC, { gap: 6, marginTop: z(4) }]}>
+                <Ionicons name={accepted ? 'checkmark-circle' : 'alert-circle'} size={z(20)} color={accepted ? COLORS.greenBright : COLORS.flagged} />
+                <Text style={[styles.slipResult, { fontSize: z(18), color: accepted ? COLORS.greenText : COLORS.flagged }]}>
+                  {accepted ? 'Accepted' : 'For review'}
+                </Text>
+              </View>
+              <Text style={[styles.slipBody, { fontSize: z(13), lineHeight: z(19) }]}>{feedbackFor(label)}</Text>
             </>
           ) : (
-            <Text style={styles.resultNote}>The AI check was not available, so your teacher reviews your output directly.</Text>
+            <Text style={[styles.slipBody, { fontSize: z(13), lineHeight: z(19) }]}>The AI check was not available, so your teacher reviews your output directly.</Text>
           )}
         </View>
 
-        <View style={[styles.resultBox, { marginTop: 10 }]}>
-          <Text style={styles.sectionHead}>TEACHER REVIEW</Text>
+        <View style={{ alignSelf: 'stretch', marginTop: z(12) }}>
           {reviewed ? (
-            <>
-              {stars > 0 ? (
-                <View style={{ flexDirection: 'row', gap: 2, marginVertical: 6 }}>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <Ionicons key={n} name={n <= stars ? 'star' : 'star-outline'} size={22} color={ORANGE} />
-                  ))}
-                </View>
-              ) : null}
-              {note ? <Text style={styles.resultNote}>{note}</Text> : null}
-              <Text style={styles.resultNote}>Your points and badge have been added.</Text>
-            </>
+            <TeacherNote stars={stars} note={note} line="Your points and badge have been added." z={z} />
           ) : (
-            <Text style={styles.resultNote}>
-              Waiting for your teacher. You will get a notification when the review is ready.
-            </Text>
+            <View style={[styles.waitRow, { padding: z(12) }]}>
+              <Ionicons name="notifications-outline" size={z(18)} color={COLORS.goldLight} />
+              <Text style={[styles.boardBody, { fontSize: z(14), lineHeight: z(20), flex: 1, textAlign: 'left' }]}>
+                Waiting for your teacher. You’ll get a notification when the review is ready.
+              </Text>
+            </View>
           )}
         </View>
 
@@ -285,35 +333,32 @@ export default function SubmitOutputCard({ progress }: Props) {
   const resubStars = progress.teacher_rating ?? sub?.teacher_rating ?? 0;
   const resubNote = progress.teacher_feedback || sub?.teacher_feedback || '';
   const resubBanner = resubmit ? (
-    <View style={styles.resubBox}>
-      <Text style={styles.sectionHead}>YOUR TEACHER'S REVIEW</Text>
-      {resubStars > 0 ? (
-        <View style={{ flexDirection: 'row', gap: 2, marginVertical: 6 }}>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <Ionicons key={n} name={n <= resubStars ? 'star' : 'star-outline'} size={20} color={ORANGE} />
-          ))}
-        </View>
-      ) : null}
-      {resubNote ? <Text style={styles.resultNote}>{resubNote}</Text> : null}
-      <Text style={[styles.resultNote, { fontWeight: '700', color: ORANGE }]}>
-        {resubStars >= 4
+    <View style={{ alignSelf: 'stretch', marginTop: z(14) }}>
+      <TeacherNote
+        stars={resubStars}
+        note={resubNote}
+        line={resubStars >= 4
           ? 'Your teacher allowed you to submit again if you want to improve it.'
-          : 'Your teacher asked your group to redo it. Fix your table setup and submit a new photo.'}
-      </Text>
+          : 'Fix your group’s table setting, then send a new photo.'}
+        z={z}
+      />
     </View>
   ) : null;
 
   // ---- Not the leader: no buttons, just the explanation ----
   if (!progress.is_group_leader) {
     return (
-      <View style={styles.card}>
-        <Text style={styles.congrats}>{resubmit ? 'Resubmission' : 'Congratulations!'}</Text>
-        <Text style={styles.title}>{resubmit ? 'Try\nAgain' : 'All Steps\nCompleted!'}</Text>
+      <View style={[styles.board, { padding: z(16), borderWidth: z(7) }]}>
+        <Ionicons name={resubmit ? 'refresh' : 'restaurant'} size={z(32)} color={COLORS.goldLight} />
+        <Text style={[styles.kicker, { fontSize: z(11), color: resubmit ? COLORS.chalkPink : COLORS.chalkMint }]}>
+          {resubmit ? 'RESUBMISSION' : 'ALL STEPS DONE'}
+        </Text>
+        <Text style={[styles.title, { fontSize: z(38), lineHeight: z(42) }]}>{resubmit ? 'Let’s try again' : 'Nice work!'}</Text>
         {resubBanner}
-        <Text style={styles.body}>
+        <Text style={[styles.boardBody, { fontSize: z(14), lineHeight: z(20), marginTop: z(10) }]}>
           {resubmit
-            ? 'Help your group fix the table setup. Your group leader will submit the new photo.'
-            : "You have completed all steps for this quest! Your group leader will submit your group's final output. Keep it up and good luck!"}
+            ? 'Help your group fix the table setting. Your group leader will send the new photo.'
+            : 'You finished every step. Your group leader will send your group’s final photo.'}
         </Text>
       </View>
     );
@@ -322,135 +367,166 @@ export default function SubmitOutputCard({ progress }: Props) {
   // The leader can only submit when every group member has finished (the server enforces it too)
   const waitingOn = progress.group_progress?.pending_names ?? [];
   if (waitingOn.length > 0 && !submitted) {
+    const cols = winW >= 600 ? 6 : 4;
     return (
-      <View style={styles.card}>
-        <Ionicons name="people" size={40} color={ORANGE} />
-        <Text style={styles.title}>Almost there!</Text>
-        <Text style={styles.body}>
-          You can submit your group's final output once every member has finished all the steps.
-          Still working: {waitingOn.join(', ')}.
+      <View style={[styles.board, { padding: z(16), borderWidth: z(7) }]}>
+        <Ionicons name="people-outline" size={z(34)} color={COLORS.goldLight} />
+        <Text style={[styles.title, { fontSize: z(38), lineHeight: z(42), marginTop: z(4) }]}>Almost there!</Text>
+        <Text style={[styles.boardBody, { fontSize: z(14), lineHeight: z(20), marginTop: z(8) }]}>
+          You can send your group’s final photo once every member finishes all the steps.
         </Text>
-        <View style={[styles.orangeButton, styles.disabledButton]} accessibilityState={{ disabled: true }}>
-          <Text style={styles.orangeButtonText}>Submit Now</Text>
+        <Text style={[styles.kicker, { fontSize: z(11), marginTop: z(14), color: COLORS.chalkMuted }]}>STILL WORKING</Text>
+        <View style={[styles.grid, { marginTop: z(10), rowGap: z(10) }]}>
+          {waitingOn.map((name, i) => (
+            <View key={`${name}-${i}`} style={{ width: `${100 / cols}%`, paddingHorizontal: z(5) }}>
+              <View style={[styles.polaroid, { padding: z(4), paddingBottom: z(2), transform: [{ rotate: ['-4deg', '3deg', '-2deg', '4deg'][i % 4] }] }]}>
+                <View style={[styles.avatar, { backgroundColor: AVATAR_PALETTE[i % AVATAR_PALETTE.length] }]}>
+                  <Text style={[styles.avatarText, { fontSize: z(22) }]}>{(name.trim()[0] || '?').toUpperCase()}</Text>
+                </View>
+                <Text style={[styles.polaroidName, { fontSize: z(16) }]} numberOfLines={1}>{name.split(' ')[0]}</Text>
+              </View>
+            </View>
+          ))}
+        </View>
+        <View style={[styles.btn, styles.btnOff, { minHeight: z(50), marginTop: z(18) }]} accessibilityState={{ disabled: true }}>
+          <Ionicons name="lock-closed" size={z(16)} color={COLORS.chalkMuted} />
+          <Text style={[styles.btnText, { fontSize: z(15), color: COLORS.chalkMuted }]}>Submit unlocks when everyone’s done</Text>
         </View>
       </View>
     );
   }
 
+  const precheck = photoUri && pre && pre.uri === photoUri && pre.status !== 'unavailable' ? pre : null;
+
   return (
-    <View style={styles.card} {...target('submit-card')}>
+    <View style={[styles.board, { padding: z(16), borderWidth: z(7) }]} {...target('submit-card')}>
       <SubmitTip />
-      <Text style={styles.congrats}>{resubmit ? 'Resubmission' : 'Congratulations!'}</Text>
-      <Text style={styles.title}>{resubmit ? 'Fix it &\nResubmit' : 'All Steps\nCompleted!'}</Text>
-      {resubBanner}
-      <Text style={styles.body}>
-        {resubmit
-          ? 'Fix your table setup, then take a clear photo of the new setup and submit it.'
-          : 'Submit your final output to finish the quest. Take a clear photo of your table setup. AI will verify your work automatically.'}
+      <Text style={[styles.kicker, { fontSize: z(11), color: resubmit ? COLORS.chalkPink : COLORS.chalkMint }]}>
+        {resubmit ? 'RESUBMISSION' : 'ALL STEPS DONE'}
       </Text>
+      <Text style={[styles.title, { fontSize: z(38), lineHeight: z(42) }]}>{resubmit ? 'Fix it & resubmit' : 'Serve it up!'}</Text>
+      {resubBanner}
+      {!resubmit ? (
+        <Text style={[styles.boardBody, { fontSize: z(14), lineHeight: z(20), marginTop: z(8) }]}>
+          Send one clear photo of your finished table to complete the quest.
+        </Text>
+      ) : null}
 
       {submitted ? (
-        <View style={styles.resultBox}>
-          <Ionicons
-            name={submitted.queued ? 'cloud-upload-outline' : submitted.result.label === 'ACCEPTED' ? 'checkmark-circle' : 'time'}
-            size={34}
-            color={submitted.queued ? BROWN : submitted.result.label === 'ACCEPTED' ? GREEN : ORANGE}
-          />
-          <Text style={[styles.resultLabel, { color: submitted.queued ? BROWN : submitted.result.label === 'ACCEPTED' ? GREEN : ORANGE }]}>
-            {submitted.queued ? 'SAVED ON YOUR PHONE' : submitted.result.label}
-          </Text>
-          <Text style={styles.resultNote}>
-            {submitted.queued
-              ? 'There is no signal right now. Your photo is saved on this phone and will be sent to your teacher automatically when the signal returns. You can close this screen.'
-              : submitted.aiUnavailable
-              ? 'AI check is not available on this device, so your teacher will review your output directly.'
-              : feedbackFor(submitted.result.label)}
+        // only reached when the photo was saved on the phone (no signal)
+        <View style={[styles.slip, { padding: z(14), marginTop: z(16), alignItems: 'center' }]}>
+          <Ionicons name="cloud-upload-outline" size={z(30)} color={COLORS.ink} />
+          <Text style={[styles.slipResult, { fontSize: z(18), color: COLORS.ink, marginTop: z(4) }]}>Saved on your phone</Text>
+          <Text style={[styles.slipBody, { fontSize: z(13), lineHeight: z(19), textAlign: 'center' }]}>
+            There’s no signal right now. Your photo will be sent to your teacher automatically when the signal returns. You can close this screen.
           </Text>
         </View>
       ) : (
         <>
-          <View style={styles.dashedBox}>
+          <View style={[styles.dashed, { padding: z(16), marginTop: z(16) }]}>
             {photoUri ? (
-              <Image source={{ uri: photoUri }} style={styles.preview} />
+              <View style={[styles.photoFrame, { width: z(180), padding: z(6), paddingBottom: z(4), transform: [{ rotate: '-2deg' }] }]}>
+                <Image source={{ uri: photoUri }} style={{ width: '100%', aspectRatio: 4 / 3 }} />
+                <Text style={[styles.photoCaption, { fontSize: z(17), textAlign: 'center' }]}>new photo</Text>
+              </View>
             ) : (
-              <Ionicons name="camera-outline" size={40} color={BROWN} />
+              <>
+                <Ionicons name="camera-outline" size={z(36)} color={COLORS.chalk} />
+                <Text style={[styles.boardBody, { fontSize: z(14), lineHeight: z(20), marginTop: z(6) }]}>
+                  Take one clear photo of the whole table from above.
+                </Text>
+              </>
             )}
-            {photoUri && pre && pre.uri === photoUri && pre.status !== 'unavailable' ? (
+
+            {precheck ? (
               <View
                 style={[
-                  styles.precheckBox,
-                  pre.status === 'ok' && styles.precheckOk,
-                  pre.status === 'review' && styles.precheckReview,
+                  styles.precheck,
+                  { padding: z(10), marginTop: z(12) },
+                  precheck.status === 'ok' && { borderColor: COLORS.chalkMint },
+                  precheck.status === 'review' && { borderColor: COLORS.goldLight },
                 ]}
               >
-                {pre.status === 'checking' ? (
-                  <View style={styles.precheckRow}>
-                    <ActivityIndicator size="small" color={BROWN} />
-                    <Text style={styles.precheckTitle}>Checking your setup...</Text>
+                {precheck.status === 'checking' ? (
+                  <View style={[styles.rowC, { gap: 8 }]}>
+                    <ActivityIndicator size="small" color={COLORS.chalk} />
+                    <Text style={[styles.precheckTitle, { fontSize: z(14) }]}>Checking your setup…</Text>
                   </View>
-                ) : pre.status === 'ok' ? (
+                ) : precheck.status === 'ok' ? (
                   <>
-                    <View style={styles.precheckRow}>
-                      <Ionicons name="checkmark-circle" size={18} color={GREEN} />
-                      <Text style={[styles.precheckTitle, { color: '#15803D' }]}>Looks good!</Text>
+                    <View style={[styles.rowC, { gap: 6 }]}>
+                      <Ionicons name="checkmark-circle" size={z(18)} color={COLORS.chalkMint} />
+                      <Text style={[styles.precheckTitle, { fontSize: z(14), color: COLORS.chalkMint }]}>Looks good!</Text>
                     </View>
-                    <Text style={styles.precheckText}>Submit it, or retake if you want a better photo.</Text>
+                    <Text style={[styles.precheckText, { fontSize: z(12), lineHeight: z(17) }]}>Submit it, or retake if you want a better photo.</Text>
                   </>
                 ) : (
                   <>
-                    <View style={styles.precheckRow}>
-                      <Ionicons name="alert-circle" size={18} color={ORANGE} />
-                      <Text style={[styles.precheckTitle, { color: ORANGE }]}>Not sure about this one</Text>
+                    <View style={[styles.rowC, { gap: 6 }]}>
+                      <Ionicons name="alert-circle" size={z(18)} color={COLORS.goldLight} />
+                      <Text style={[styles.precheckTitle, { fontSize: z(14), color: COLORS.goldLight }]}>Not sure about this one</Text>
                     </View>
-                    <Text style={styles.precheckText}>
+                    <Text style={[styles.precheckText, { fontSize: z(12), lineHeight: z(17) }]}>
                       Compare with the sample table setting, then retake it. Or submit and your teacher will check it.
                     </Text>
                   </>
                 )}
               </View>
-            ) : (
-              <Text style={styles.dashedText}>
-                {photoUri ? 'Looks good? Submit it, or retake.' : 'Take a photo of your finished table setup'}
-              </Text>
-            )}
-            {(progress.quest_reference_setups?.length ?? 0) > 0 ? <ReferenceButton onPress={() => setRefOpen(true)} /> : null}
-            <TouchableOpacity style={styles.orangeButton} onPress={openCamera} disabled={isSubmitting}>
-              <Text style={styles.orangeButtonText}>{photoUri ? 'Retake' : 'Take a Photo'}</Text>
-            </TouchableOpacity>
-            {/* Cancel: throw the photo away and go back to the start (nothing is sent) */}
-            {photoUri ? (
-              <TouchableOpacity
-                style={styles.cancelButton}
-                onPress={clearPhoto}
+            ) : null}
+
+            <View style={[styles.rowC, { gap: z(10), marginTop: z(14), flexWrap: 'wrap' }]}>
+              <PressableScale
+                onPress={openCamera}
                 disabled={isSubmitting}
+                style={[styles.btn, photoUri ? styles.btnOutline : styles.btnGold, { minHeight: Math.max(44, z(48)), paddingHorizontal: z(22) }]}
                 accessibilityRole="button"
-                accessibilityLabel="Cancel and remove this photo"
               >
-                <Text style={[styles.cancelButtonText, isSubmitting && { opacity: 0.4 }]}>Cancel</Text>
-              </TouchableOpacity>
+                <Ionicons name="camera" size={z(17)} color={photoUri ? COLORS.chalk : COLORS.ink} />
+                <Text style={[styles.btnText, { fontSize: z(15), color: photoUri ? COLORS.chalk : COLORS.ink }]}>{photoUri ? 'Retake' : 'Take a photo'}</Text>
+              </PressableScale>
+              {/* Cancel: throw the photo away and go back to the start (nothing is sent) */}
+              {photoUri ? (
+                <TouchableOpacity
+                  onPress={clearPhoto}
+                  disabled={isSubmitting}
+                  style={[styles.cancel, { minHeight: 44 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel and remove this photo"
+                >
+                  <Text style={[styles.cancelText, { fontSize: z(14) }, isSubmitting && { opacity: 0.4 }]}>Cancel</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+            {(progress.quest_reference_setups?.length ?? 0) > 0 ? (
+              <View style={{ marginTop: z(12) }}>
+                <ReferenceButton k={k * 0.85} onPress={() => setRefOpen(true)} />
+              </View>
             ) : null}
           </View>
 
-          <View style={styles.submitBox}>
-            <Text style={styles.submitTitle}>Submit for AI verification?</Text>
-            <Text style={styles.submitSub}>Your image will be analyzed by AI. Results appear within seconds.</Text>
-            <TouchableOpacity
-              style={[styles.orangeButton, !photoUri && styles.disabledButton]}
-              onPress={handleSubmit}
-              disabled={!photoUri || isSubmitting}
-            >
-              {isSubmitting ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={styles.orangeButtonText}>Submit Now</Text>
-              )}
-            </TouchableOpacity>
-            {isSubmitting && stage ? <Text style={styles.stageText}>{stage}</Text> : null}
-          </View>
+          <Text style={[styles.boardBody, { fontSize: z(13), lineHeight: z(19), marginTop: z(14), color: COLORS.chalkMuted }]}>
+            Kitchen AI checks your photo in a few seconds, then your teacher reviews it.
+          </Text>
+          <PressableScale
+            onPress={handleSubmit}
+            disabled={!photoUri || isSubmitting}
+            scaleTo={!photoUri || isSubmitting ? 1 : 0.97}
+            containerStyle={{ alignSelf: 'stretch' }}
+            style={[styles.btn, photoUri && !isSubmitting ? styles.btnRed : styles.btnOff, { minHeight: Math.max(48, z(50)), marginTop: z(10) }]}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !photoUri || isSubmitting }}
+          >
+            {isSubmitting ? (
+              <ActivityIndicator color={COLORS.paper} />
+            ) : (
+              <Text style={[styles.btnText, { fontSize: z(16), color: photoUri ? COLORS.paper : COLORS.chalkMuted }]}>Submit for AI check</Text>
+            )}
+          </PressableScale>
+          {isSubmitting && stage ? <Text style={[styles.stage, { fontSize: z(12) }]}>{stage}</Text> : null}
         </>
       )}
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error ? <Text style={[styles.errorText, { fontSize: z(13) }]}>{error}</Text> : null}
 
       <TableSettingReference visible={refOpen} setups={progress.quest_reference_setups ?? []} onClose={() => setRefOpen(false)} />
 
@@ -465,49 +541,68 @@ export default function SubmitOutputCard({ progress }: Props) {
   );
 }
 
+const shadow = (o: number, r: number, y: number, e: number) =>
+  Platform.select({
+    ios: { shadowColor: '#000', shadowOpacity: o, shadowRadius: r, shadowOffset: { width: 0, height: y } },
+    default: { elevation: e },
+  }) as object;
+
 const styles = StyleSheet.create({
-  card: { backgroundColor: '#FFFBEB', borderRadius: 20, borderWidth: 2, borderColor: ORANGE, padding: 20, alignItems: 'center' },
-  congrats: { fontSize: 13, fontWeight: '700', color: GREEN, marginBottom: 4 },
-  title: { fontSize: 28, fontWeight: '900', color: ORANGE, textAlign: 'center', lineHeight: 33, marginBottom: 10 },
-  body: { fontSize: 12, color: '#666', textAlign: 'center', lineHeight: 18, marginBottom: 14 },
+  board: {
+    backgroundColor: COLORS.chalkboard, borderColor: COLORS.woodFrame, borderRadius: 8, alignItems: 'center',
+    ...shadow(0.5, 14, 10, 10),
+  },
+  rowC: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  kicker: { fontFamily: FONT.heavy, letterSpacing: 1.6, textAlign: 'center', includeFontPadding: false, marginTop: 4 },
+  title: { fontFamily: FONT.chalk, color: COLORS.goldLight, textAlign: 'center', includeFontPadding: false, marginTop: 2 },
+  boardBody: { fontFamily: FONT.body, color: '#E8E0CC', textAlign: 'center' },
 
-  dashedBox: { width: '100%', borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#B8A671', borderRadius: 14, padding: 14, alignItems: 'center', marginBottom: 12 },
-  dashedText: { fontSize: 11, color: T('#8A6A2A'), textAlign: 'center', marginVertical: 8 },
-  preview: { width: 150, height: 150, borderRadius: 12 },
+  note: {
+    alignSelf: 'stretch', backgroundColor: '#FFF6D8', borderLeftWidth: 3, borderLeftColor: '#D9776B', overflow: 'hidden',
+    transform: [{ rotate: '-0.8deg' }],
+  },
+  noteLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: 'rgba(63,110,154,0.22)' },
+  noteHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  noteKicker: { fontFamily: FONT.heavy, letterSpacing: 1.3, color: COLORS.blue, flexShrink: 1 },
+  noteHand: { fontFamily: FONT.chalk, color: COLORS.ink },
+  noteBody: { fontFamily: FONT.body, color: COLORS.body },
 
-  precheckBox: { width: '100%', borderRadius: 12, padding: 12, marginVertical: 8, backgroundColor: '#FFF', borderWidth: 1.5, borderColor: '#E7DCC0' },
-  precheckOk: { borderColor: GREEN, backgroundColor: '#F0FDF4' },
-  precheckReview: { borderColor: ORANGE, backgroundColor: '#FFF7ED' },
-  precheckRow: { flexDirection: 'row', alignItems: 'center', gap: 6, justifyContent: 'center' },
-  precheckTitle: { fontSize: 14, fontWeight: '800', color: BROWN },
-  precheckText: { fontSize: 11, color: '#666', textAlign: 'center', marginTop: 6, lineHeight: 16 },
-  precheckTip: { fontSize: 11, color: '#666', marginTop: 3, lineHeight: 16 },
-  precheckCount: { fontSize: 10, color: T('#8A6A2A'), textAlign: 'center', marginTop: 8, fontStyle: 'italic' },
+  slip: { alignSelf: 'stretch', backgroundColor: COLORS.paper, borderRadius: 6 },
+  slipKicker: { fontFamily: FONT.heavy, letterSpacing: 1.3, color: COLORS.redLabel },
+  slipResult: { fontFamily: FONT.display },
+  slipBody: { fontFamily: FONT.body, color: COLORS.body, marginTop: 4 },
 
-  submitBox: { width: '100%', borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#B8A671', borderRadius: 14, padding: 14, alignItems: 'center', backgroundColor: '#FFF7D6' },
-  submitTitle: { fontSize: 14, fontWeight: '800', color: BROWN, marginBottom: 4 },
-  submitSub: { fontSize: 11, color: T('#8A6A2A'), textAlign: 'center', marginBottom: 10 },
-  stageText: { fontSize: 11, color: T('#8A6A2A'), marginTop: 8, fontStyle: 'italic' },
+  photoFrame: { alignSelf: 'center', width: '86%', backgroundColor: '#FFFDF7', ...shadow(0.45, 8, 6, 7) },
+  resultPhoto: { width: '100%', aspectRatio: 4 / 3, backgroundColor: COLORS.paperInset },
+  photoCaptionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 },
+  photoCaption: { fontFamily: FONT.chalk, color: COLORS.muted, marginTop: 2 },
 
-  orangeButton: { backgroundColor: ORANGE, borderRadius: 10, paddingHorizontal: 22, paddingVertical: 10, minWidth: 120, alignItems: 'center' },
-  orangeButtonText: { color: '#fff', fontWeight: '800', fontSize: 13 },
-  disabledButton: { backgroundColor: '#E5B999' },
-  secondaryButton: { marginTop: 14, borderWidth: 1.5, borderColor: ORANGE, borderRadius: 20, paddingHorizontal: 18, paddingVertical: 8 },
-  secondaryButtonText: { color: ORANGE, fontWeight: '700', fontSize: 12 },
-  cancelButton: { marginTop: 10, paddingVertical: 8, paddingHorizontal: 24 },
-  cancelButtonText: { color: T('#8A6A2A'), fontWeight: '700', fontSize: 13, textDecorationLine: 'underline' },
+  waitRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 10, borderWidth: 2, borderStyle: 'dashed', borderColor: COLORS.chalkMuted },
 
-  zoomHint: { position: 'absolute', right: 10, bottom: 22, width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'stretch', justifyContent: 'center' },
+  polaroid: { backgroundColor: '#FFFDF7', ...shadow(0.4, 6, 4, 5) },
+  avatar: { aspectRatio: 1, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontFamily: FONT.display, color: COLORS.paper },
+  polaroidName: { fontFamily: FONT.chalk, color: COLORS.ink, marginTop: 2 },
+
+  dashed: { alignSelf: 'stretch', alignItems: 'center', borderWidth: 2, borderStyle: 'dashed', borderColor: COLORS.chalkMuted, borderRadius: 10 },
+  precheck: { alignSelf: 'stretch', borderRadius: 8, borderWidth: 2, borderColor: COLORS.chalkMuted, backgroundColor: 'rgba(0,0,0,0.18)' },
+  precheckTitle: { fontFamily: FONT.heavy, color: COLORS.chalk },
+  precheckText: { fontFamily: FONT.body, color: '#E8E0CC', textAlign: 'center', marginTop: 4 },
+
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10, paddingHorizontal: 16 },
+  btnText: { fontFamily: FONT.heavy, includeFontPadding: false, textAlign: 'center' },
+  btnGold: { backgroundColor: COLORS.goldLight, borderBottomWidth: 4, borderBottomColor: '#A9782A' },
+  btnRed: { backgroundColor: COLORS.red, borderBottomWidth: 4, borderBottomColor: COLORS.redShadow },
+  btnOff: { backgroundColor: '#5A665E' },
+  btnOutline: { borderWidth: 2, borderColor: COLORS.chalkMuted, borderRadius: 999 },
+  cancel: { justifyContent: 'center', paddingHorizontal: 12 },
+  cancelText: { fontFamily: FONT.bold, color: COLORS.chalkMuted, textDecorationLine: 'underline' },
+  stage: { fontFamily: FONT.bold, color: COLORS.chalkMuted, marginTop: 8, textAlign: 'center' },
+
   zoomOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center', alignItems: 'center' },
   zoomImage: { width: '100%', height: '85%' },
-  zoomClose: { position: 'absolute', top: 48, right: 20, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
-  resultPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: 14, marginBottom: 12, backgroundColor: '#EADEC9' },
-  sectionHead: { fontSize: 10, fontWeight: '800', color: T('#8A6A2A'), letterSpacing: 0.8 },
-  resultBox: { width: '100%', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, padding: 18 },
-  resultLabel: { fontSize: 22, fontWeight: '900', marginTop: 6 },
-  resubBox: { width: '100%', alignItems: 'center', backgroundColor: '#FFF1E6', borderRadius: 14, padding: 14, marginBottom: 14 },
-  resultNote: { fontSize: 12, color: '#666', textAlign: 'center', marginTop: 8, lineHeight: 18 },
+  zoomClose: { position: 'absolute', top: 48, right: 20, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
 
-  errorText: { color: '#B3261E', fontSize: 12, marginTop: 12, textAlign: 'center' },
-
+  errorText: { fontFamily: FONT.bold, color: COLORS.chalkPink, marginTop: 12, textAlign: 'center' },
 });

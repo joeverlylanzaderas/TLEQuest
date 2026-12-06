@@ -18,29 +18,30 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, Text, View, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets, initialWindowMetrics } from 'react-native-safe-area-context';
-import { T, activeTheme } from '../theme/theme';
+import { T, activeTheme, FONT } from '../theme/theme';
 import { BounceOnFocus, motionReduced } from './Motion';
 import { useCoach } from './CoachTour';
 
 const SCHOOL = activeTheme === 'school';
 // Cream used behind the screens (the bar itself floats over them).
 export const NAV_STRIP_BG = T('#F5EDD8');
-const BAR_BG = SCHOOL ? '#FFFFFF' : '#FFF9EC';
-const BUBBLE = SCHOOL ? '#1E4D8F' : '#F5B921';
-const ACTIVE_FG = SCHOOL ? '#FFFFFF' : '#3A2410';
-const IDLE_FG = SCHOOL ? '#5B6B85' : '#7A6244';
-const SHADOW = SCHOOL ? '#14233F' : '#3A2B1A';
+// Café look (default theme): cream paper bar with a dark wood edge, tablecloth-red bubble
+const BAR_BG = SCHOOL ? '#FFFFFF' : '#FBF3E2';
+const BUBBLE = SCHOOL ? '#1E4D8F' : '#B8322A';
+const ACTIVE_FG = SCHOOL ? '#FFFFFF' : '#FBF3E2';
+const IDLE_FG = SCHOOL ? '#5B6B85' : '#5E4E3B';
+const SHADOW = SCHOOL ? '#14233F' : '#000000';
 
-const BAR_H = 64;
-const BORDER = 1.5;
-const BORDER_COLOR = SCHOOL ? 'rgba(20,35,63,0.55)' : 'rgba(58,43,26,0.55)';
+const BAR_H = 66;
+const BORDER = SCHOOL ? 1.5 : 3;
+const BORDER_COLOR = SCHOOL ? 'rgba(20,35,63,0.55)' : '#5B3A22';
 const LIFT = 14; // extra space under the pill so it does not sit right on the screen edge
 const PAD = 8;
 const TAB_H = 48;
 const BUBBLE_TOP = (BAR_H - BORDER * 2 - TAB_H) / 2;
 const ICON = 24;
 const GAP = 6;
-const LABEL_SIZE = 13;
+const LABEL_SIZE = 14;
 const SIDE = 10; // breathing room left/right of icon+label inside the bubble
 
 // Bottom padding for every scroll view that sits under the bar, so the LAST item can scroll fully
@@ -155,7 +156,7 @@ function PillBar({
                     style={[styles.iconBox, { transform: [{ translateX: interp(i, xs) }, { scale: scales[i] }] }]}
                   >
                     <BounceOnFocus focused={focused}>
-                      <Ionicons name={it.icon as any} size={ICON} color={focused ? ACTIVE_FG : IDLE_FG} />
+                      <Ionicons name={(focused ? it.icon.replace(/-outline$/, '') : it.icon) as any} size={ICON} color={focused ? ACTIVE_FG : IDLE_FG} />
                     </BounceOnFocus>
                   </Animated.View>
                   <Animated.View
@@ -307,10 +308,16 @@ function AllLabelsBar({
 // ------------------------------------------------------------------ expo-router adapter
 // showAllLabels: show every label (teacher). icons: per-route icon overrides, e.g. { submissions: 'checkbox-outline' }.
 export function FloatingTabBar({ state, descriptors, navigation, showAllLabels = false, icons, hiddenRoutes = [] }: any) {
-  // only the tabs that are really shown (href: null hides a route)
+  // only the tabs that are really shown. expo-router turns `href: null` into tabBarItemStyle { display: 'none' }
+  // (and removes `href` from the options), so check for that too.
+  const isHidden = (route: any) => {
+    const o = descriptors[route.key]?.options ?? {};
+    const itemStyle = StyleSheet.flatten(o.tabBarItemStyle) as any;
+    return o.href === null || itemStyle?.display === 'none' || hiddenRoutes.includes(route.name);
+  };
   const visible = state.routes
     .map((route: any, index: number) => ({ route, index }))
-    .filter(({ route }: any) => descriptors[route.key]?.options?.href !== null && !hiddenRoutes.includes(route.name));
+    .filter(({ route }: any) => !isHidden(route));
 
   const items: TabBarItem[] = visible.map(({ route }: any) => {
     const o = descriptors[route.key]?.options ?? {};
@@ -342,7 +349,7 @@ const styles = StyleSheet.create({
     height: BAR_H, borderRadius: BAR_H / 2, backgroundColor: BAR_BG,
     paddingHorizontal: PAD, justifyContent: 'center',
     borderWidth: BORDER, borderColor: BORDER_COLOR,
-    elevation: 18, shadowColor: SHADOW, shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 },
+    elevation: 18, shadowColor: SHADOW, shadowOpacity: SCHOOL ? 0.4 : 0.45, shadowRadius: 18, shadowOffset: { width: 0, height: 8 },
   },
   // everything visual lives here, in the bar's inner box (same origin as the touch row)
   layer: { position: 'absolute', left: PAD, top: 0, bottom: 0, right: PAD },
@@ -350,13 +357,16 @@ const styles = StyleSheet.create({
     position: 'absolute', left: 0, top: BUBBLE_TOP, height: TAB_H, borderRadius: TAB_H / 2,
     backgroundColor: BUBBLE,
     shadowColor: BUBBLE, shadowOpacity: 0.4, shadowRadius: 8, shadowOffset: { width: 0, height: 3 },
+    // a darker lip under the red pill, like the café buttons
+    borderBottomWidth: SCHOOL ? 0 : 3, borderBottomColor: '#7A1E17',
   },
   iconBox: { position: 'absolute', left: 0, top: BUBBLE_TOP, height: TAB_H, width: ICON, justifyContent: 'center', alignItems: 'center' },
   labelBox: { position: 'absolute', left: 0, top: BUBBLE_TOP, height: TAB_H, justifyContent: 'center' },
-  label: { fontSize: LABEL_SIZE, fontWeight: '700', color: ACTIVE_FG },
+  // custom font: no fontWeight (Android would fall back to the system font); includeFontPadding off so it sits centred
+  label: { fontSize: LABEL_SIZE, fontFamily: FONT.heavy, color: ACTIVE_FG, includeFontPadding: false },
   allTab: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center' },
   allTabContent: { height: TAB_H, justifyContent: 'center', alignItems: 'center', gap: 2 },
-  allLabel: { fontSize: 11, fontWeight: '700', maxWidth: '100%' },
+  allLabel: { fontSize: 11, fontFamily: FONT.heavy, maxWidth: '100%', includeFontPadding: false },
   hitRow: { flexDirection: 'row', height: '100%', alignItems: 'center' },
   measure: { position: 'absolute', left: 0, top: 0, opacity: 0, flexDirection: 'row', alignItems: 'flex-start' },
 });

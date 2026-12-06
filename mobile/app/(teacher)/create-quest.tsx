@@ -430,7 +430,7 @@ export default function CreateQuestScreen() {
     <View style={{ flex: 1, backgroundColor: CREAM }}>
       <View style={styles.header}>
         <TouchableOpacity onPress={goBack} style={styles.backRow}>
-          <Ionicons name="arrow-back" size={20} color={BROWN} />
+          <Ionicons name="arrow-back" size={20} color={HEADER_TEXT} />
           <Text style={styles.headerTitle}>Quest Builder</Text>
         </TouchableOpacity>
         <View style={styles.progressWrap}>
@@ -723,7 +723,7 @@ const styles = StyleSheet.create({
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: CREAM },
   header: { backgroundColor: HEADER_BG, paddingTop: 50, paddingBottom: 16, paddingHorizontal: 20, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
   backRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerTitle: { fontSize: 18, fontWeight: '800', color: BROWN },
+  headerTitle:   { fontSize: 18, fontWeight: '800', color: HEADER_TEXT },
 
   content: { padding: 20, paddingBottom: 60 },
   error: { color: '#B3261E', marginBottom: 12 },
@@ -759,9 +759,9 @@ const styles = StyleSheet.create({
 
   progressWrap: { marginTop: 14 },
   progressRow: { flexDirection: 'row', gap: 6 },
-  progressSeg: { flex: 1, height: 6, borderRadius: 3, backgroundColor: 'rgba(58,43,26,0.15)' },
+  progressSeg:   { flex: 1, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.25)' },
   progressSegOn: { backgroundColor: ORANGE },
-  progressLabel: { fontSize: 12, fontWeight: '800', color: BROWN, marginTop: 8 },
+  progressLabel: { fontSize: 12, fontWeight: '800', color: HEADER_TEXT, marginTop: 8 },
   partTitle: { fontSize: 20, fontWeight: '900', color: BROWN },
   partHint: { fontSize: 12, color: T('#8A6A2A'), marginTop: 4, marginBottom: 14, lineHeight: 18 },
   bottomBar: { flexDirection: 'row', gap: 10, padding: 16, paddingBottom: 24, backgroundColor: CREAM, borderTopWidth: 1, borderTopColor: 'rgba(58,43,26,0.1)' },

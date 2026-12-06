@@ -6,11 +6,15 @@
 // `target('id')`). A step without `target` is a plain card in the middle of the screen.
 // A step with `route` first opens that screen.
 
+import type { MateoPose } from './MateoPoses';
+
 export interface CoachStep {
   target?: string;
   route?: string;
   title: string;
   body: string;
+  /** Student tours: which picture of Mateo, the head waiter, says this step. */
+  pose?: MateoPose;
 }
 
 export interface CoachTourDef {
@@ -38,7 +42,6 @@ const R_CLASSES = '/(teacher)/(tabs)/classes';
 const S_HOME = '/(student)/(tabs)/home';
 const S_QUESTS = '/(student)/(tabs)/quests';
 const S_SUBS = '/(student)/(tabs)/submissions';
-const S_PROGRESS = '/(student)/(tabs)/progress';
 const S_PROFILE = '/(student)/(tabs)/profile';
 
 /** The full tour already explains these screens, so finishing it hides their first-visit tips. */
@@ -86,7 +89,7 @@ export const COACH_TOURS: Record<string, CoachTourDef> = {
     ],
   },
 
-  // ------------------------------------------------------------- first-visit tips, one per screen
+  // ----first-visit tips, one per screen
   'teacher-review': {
     kind: 'tips',
     steps: [
@@ -157,53 +160,54 @@ export const COACH_TOURS: Record<string, CoachTourDef> = {
     ],
   },
 
-  // ============================================================= STUDENT
+  // ====== STUDENT
   [MAIN_TOUR_IDS.student]: {
     kind: 'tour',
     steps: [
-      { route: S_HOME, title: 'Welcome to TLEQuest!', body: 'Finish quests, earn points and collect badges. This quick tour shows you where everything is. You can tap Skip at any time.' },
-      { route: S_HOME, target: 'tab-home', title: 'Home', body: 'Your starting place. You see your current quest, your points and your badges.' },
-      { route: S_HOME, target: 'home-quest', title: 'Your current quest', body: 'Tap this card to open your quest. "Continue" takes you to the step where you stopped.' },
-      { route: S_HOME, target: 'home-stats', title: 'Points and badges', body: 'The points and badges you earned, and how many quests you finished.' },
+      { route: S_HOME, pose: 'greeting', title: 'Let me show you around', body: 'I’ll point out where everything is. It only takes a minute, and you can tap Skip any time.' },
+      { route: S_HOME, target: 'tab-home', pose: 'home', title: 'Home', body: 'Your starting place. Your current quest, your points and your badges are all here.' },
+      { route: S_HOME, target: 'home-stats', pose: 'medal', title: 'Your scoreboard', body: 'Every quest you finish earns points. Your badges and finished quests are chalked up here too.' },
+      { route: S_HOME, target: 'home-quest', pose: 'presenting', title: 'Orders from your teacher', body: 'Each quest arrives as an order ticket. Swipe left and right to see them all, and tap one to open it.' },
+      { route: S_HOME, target: 'home-practice', pose: 'gameGuide', title: 'Need a clue?', body: 'In the Practice kitchen you can learn the name of each ware in the Guide and play the table setting Game. No grades here.' },
+      { route: S_HOME, target: 'home-crew', pose: 'openHand', title: 'Meet your kitchen crew', body: 'Group quests are done together. Tap your group to see your teammates and who’s still working.' },
 
-      { route: S_QUESTS, target: 'tab-quests', title: 'Quests', body: 'All the quests from your teacher are here. Tap a quest to see its steps.' },
-      { route: S_QUESTS, target: 'quests-toggle', title: 'Map or List', body: 'See your quests as a road map or as a simple list. Pick the one you like.' },
-      { route: S_QUESTS, title: 'How to finish a quest', body: '1. Open a quest.\n2. Do the steps in order and tick every box in the checklist.\n3. After the last step, your group leader takes a photo of your finished work.\n4. Your teacher checks it and gives you points and badges.' },
+      { route: S_QUESTS, target: 'tab-quests', pose: 'pointing', title: 'Quests', body: 'Every quest from your teacher is here. Tap a quest to see its steps.' },
+      { route: S_QUESTS, target: 'quests-toggle', pose: 'guiding', title: 'Map or List', body: 'See your quests as a road map or as a simple list. Pick the one you like.' },
+      { route: S_QUESTS, pose: 'pen', title: 'How to finish a quest', body: '1. Open a quest.\n2. Do the steps in order and tick every box.\n3. After the last step, your group leader takes a photo of your table.\n4. Your teacher checks it and gives you points and badges.' },
 
-      { route: S_SUBS, target: 'tab-submissions', title: 'Submissions', body: 'The photo your group sent, the AI check, and your teacher\'s feedback show up here.' },
-      { route: S_PROGRESS, target: 'tab-progress', title: 'Progress', body: 'Your points and badges, and how far you are in each quest.' },
-      { route: S_PROFILE, target: 'tab-profile', title: 'Profile', body: 'Your information, the colors of the app, and help. You can see this tour again here.' },
+      { route: S_SUBS, target: 'tab-submissions', pose: 'camera', title: 'Your submissions', body: 'The photo your group sent, the Kitchen AI check and your teacher’s feedback show up here.' },
+      { route: S_PROFILE, target: 'tab-profile', pose: 'pointingMe', title: 'That’s you!', body: 'Your information, the app’s colours and help. You can take this tour again from here.' },
 
-      { route: S_HOME, target: 'header-avatar', title: 'Your picture', body: 'Tap your picture any time to open your profile.' },
-      { route: S_HOME, target: 'header-bell', title: 'Notifications', body: 'The bell tells you when your teacher sends feedback or something new happens. A red dot means something is new.' },
+      { route: S_HOME, target: 'header-avatar', pose: 'photo', title: 'Your picture', body: 'Tap your picture any time to open your profile.' },
+      { route: S_HOME, target: 'header-bell', pose: 'thinking', title: 'Notifications', body: 'The bell rings when your teacher sends feedback or something new happens.' },
 
-      { route: S_HOME, title: "You're ready!", body: 'You can see this tour again any time: open Profile and tap "Guided tour". You will also see a short tip the first time you open a quest, a step, and the camera.' },
+      { route: S_HOME, pose: 'waving', title: 'You’re ready!', body: 'Now go show off your skills! You can see this tour again from Profile › Guided tour, and I’ll leave a short tip the first time you open a quest, a step and the camera.' },
     ],
   },
 
   'student-quests': {
     kind: 'tips',
     steps: [
-      { target: 'quests-toggle', title: 'Map or List', body: 'See your quests as a road map or as a simple list. Tap a quest to open it.' },
+      { target: 'quests-toggle', pose: 'guiding', title: 'Map or List', body: 'See your quests as a road map or as a simple list. Tap a quest to open it.' },
     ],
   },
   'student-overview': {
     kind: 'tips',
     steps: [
-      { target: 'overview-first', title: 'Do the steps in order', body: 'Tap a step to open its checklist. A locked step opens after you finish the step before it.' },
+      { target: 'overview-first', pose: 'presenting', title: 'Do the steps in order', body: 'Tap a step to open its checklist. A locked step opens after you finish the step before it.' },
     ],
   },
   'student-step': {
     kind: 'tips',
     steps: [
-      { target: 'step-checklist', title: 'Tick the checklist', body: 'Do each thing, then tap its box. Tap all the boxes to finish the step.' },
-      { target: 'step-proceed', title: 'Go to the next step', body: 'This button turns on when every box is ticked. Tap it to move on.' },
+      { target: 'step-checklist', pose: 'tablet', title: 'Tick the checklist', body: 'Do each thing, then tap its box. Tap all the boxes to finish the step.' },
+      { target: 'step-proceed', pose: 'pointing', title: 'Go to the next step', body: 'This button turns on when every box is ticked. Tap it to move on.' },
     ],
   },
   'student-submit': {
     kind: 'tips',
     steps: [
-      { target: 'submit-card', title: 'Send your photo', body: 'Only the group leader sends the photo. Take one clear photo of your finished work in good light, check it, then tap "Submit Now". A group can send only one photo, so make it a good one.' },
+      { target: 'submit-card', pose: 'camera', title: 'Send your photo', body: 'Only the group leader sends the photo. Take one clear photo of your finished table in good light, check it, then tap "Submit for AI check". A group sends one photo, so make it a good one.' },
     ],
   },
 };

@@ -9,12 +9,13 @@
 // Every tour can be skipped. If a lit-up part cannot be found (for example an empty list),
 // the card is simply shown in the middle of the screen, so the tour never gets stuck.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, BackHandler, Animated, Easing } from 'react-native';
+import { View, Text, TouchableOpacity, Pressable, StyleSheet, BackHandler, Animated, Easing, Image, Platform, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import { T } from '../theme/theme';
+import { T, COLORS, FONT } from '../theme/theme';
+import { MATEO } from './MateoPoses';
 import { hasSeenGuide } from '../utils/guideSeen';
 import { hasSeenTour, markTourSeen, resetTours, tipsAreOff, setTipsOff } from '../utils/coachSeen';
 import { COACH_TOURS, MAIN_TOUR_IDS, TIPS_COVERED_BY_MAIN_TOUR, tourIdsFor, CoachRole, CoachStep } from './CoachContent';
@@ -23,16 +24,19 @@ const BROWN = T('#5C2C16');
 const MUTED = T('#8A6A2A');
 const GOLD = T('#F5B921');
 const LINE = T('#EADEC9');
-const DIM = 'rgba(40,22,12,0.74)';
+const DIM = 'rgba(20,12,8,0.74)';
 const PAD = 6; // breathing room around the lit-up part
 
 interface Rect { x: number; y: number; w: number; h: number }
+interface Scroller { scrollBy: (dy: number) => void }
 
 interface CoachApi {
   role: CoachRole;
   /** id of this role's full tour */
   mainTourId: string;
   register: (id: string, node: any) => void;
+  /** A scrolling screen says how to scroll so that one of its parts comes into view (see useCoachScroller). */
+  registerScroller: (id: string, scroller: Scroller | null) => void;
   /** Start a tour now (also used by the "Guided tour" row in Settings). */
   start: (tourId: string) => void;
   /** Start a tour only if this user has not seen it yet. */
@@ -58,6 +62,35 @@ export function useCoachTarget() {
     }),
     [register]
   );
+}
+
+/**
+ * Put in a scrolling screen whose parts the tour lights up, so the tour can scroll a part into view
+ * when the student has scrolled away from it:  useCoachScroller(['home-stats', 'home-quest'], scrollRef, scrollY)
+ * (scrollY = the Animated.Value the screen's onScroll already writes the vertical offset into).
+ */
+export function useCoachScroller(ids: string[], scrollRef: React.RefObject<any>, scrollY: Animated.Value) {
+  const coach = useCoach();
+  const registerScroller = coach?.registerScroller;
+  const offset = useRef(0);
+  useEffect(() => {
+    const sub = scrollY.addListener(({ value }) => { offset.current = value; });
+    return () => scrollY.removeListener(sub);
+  }, [scrollY]);
+  const key = ids.join('|');
+  useEffect(() => {
+    if (!registerScroller) return;
+    const scroller: Scroller = {
+      scrollBy: (dy: number) => {
+        const node = scrollRef.current;
+        const target = Math.max(0, offset.current + dy);
+        if (node?.scrollTo) node.scrollTo({ y: target, animated: true });
+        else node?.getNode?.()?.scrollTo?.({ y: target, animated: true });
+      },
+    };
+    ids.forEach((id) => registerScroller(id, scroller));
+    return () => ids.forEach((id) => registerScroller(id, null));
+  }, [registerScroller, key]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Put in a screen: its tip shows the first time the user opens it. */
@@ -89,6 +122,12 @@ export function CoachProvider({ children, role = 'teacher' }: { children: React.
   const register = useCallback((id: string, node: any) => {
     if (node) targets.current.set(id, node);
     else targets.current.delete(id);
+  }, []);
+
+  const scrollers = useRef(new Map<string, Scroller>());
+  const registerScroller = useCallback((id: string, scroller: Scroller | null) => {
+    if (scroller) scrollers.current.set(id, scroller);
+    else scrollers.current.delete(id);
   }, []);
 
   const open = useCallback((id: string) => {
@@ -162,7 +201,10 @@ export function CoachProvider({ children, role = 'teacher' }: { children: React.
     end();
   }
 
-  const api = useMemo<CoachApi>(() => ({ role, mainTourId: MAIN_TOUR_ID, register, start, startOnce, resetTips }), [role, MAIN_TOUR_ID, register, start, startOnce, resetTips]);
+  const api = useMemo<CoachApi>(
+    () => ({ role, mainTourId: MAIN_TOUR_ID, register, registerScroller, start, startOnce, resetTips }),
+    [role, MAIN_TOUR_ID, register, registerScroller, start, startOnce, resetTips],
+  );
 
   return (
     <CoachContext.Provider value={api}>
@@ -172,11 +214,13 @@ export function CoachProvider({ children, role = 'teacher' }: { children: React.
         <CoachOverlay
           // one overlay for the whole tour: it animates from step to step
           key={tourId}
+          role={role}
           step={step}
           index={index}
           total={def.steps.length}
           isTips={def.kind === 'tips'}
           targets={targets.current}
+          scrollers={scrollers.current}
           onNext={next}
           onBack={back}
           onSkip={() => end(false)}
@@ -203,13 +247,15 @@ const MOVE_MS = 380;
 const BORDER = 2600; // thickness of the dim layer's border (bigger than any phone screen)
 
 function CoachOverlay({
-  step, index, total, isTips, targets, onNext, onBack, onSkip, onTipsOff, navigate,
+  role, step, index, total, isTips, targets, scrollers, onNext, onBack, onSkip, onTipsOff, navigate,
 }: {
+  role: CoachRole;
   step: CoachStep;
   index: number;
   total: number;
   isTips: boolean;
   targets: Map<string, any>;
+  scrollers: Map<string, Scroller>;
   onNext: () => void;
   onBack: () => void;
   onSkip: () => void;
@@ -277,10 +323,12 @@ function CoachOverlay({
       let top: number;
       if (r) {
         const below = r.y + r.h / 2 < H / 2;
-        top = below ? Math.min(r.y + r.h + PAD + 14, H - cardH - 16) : Math.max(r.y - PAD - 14 - cardH, 16);
+        top = below ? r.y + r.h + PAD + 14 : r.y - PAD - 14 - cardH;
       } else {
-        top = Math.max((H - cardH) / 2, 16);
+        top = (H - cardH) / 2;
       }
+      // the card always stays fully on the screen
+      top = Math.max(16, Math.min(top, H - cardH - 16));
       const first = firstRef.current;
       firstRef.current = false;
       holeTo(r, true);
@@ -298,6 +346,19 @@ function CoachOverlay({
       later(() => place(r), 70); // let the new text lay out first, then we know the card height
     };
 
+    let scrolled = false;
+    // the lit-up part must be on screen (not under the sticky header or the tab bar); otherwise scroll to it once
+    const onScreen = (r: Rect) => {
+      const { h: H } = sizeRef.current;
+      return r.y >= 80 && r.y + Math.min(r.h, H * 0.5) <= H - 110;
+    };
+    const show = (r: Rect) => {
+      const { w: W, h: H } = sizeRef.current;
+      // completely off screen even after scrolling: plain card in the middle, never a card off the edge
+      if (r.y + r.h <= 0 || r.y >= H || r.x + r.w <= 0 || r.x >= W) { reveal(null); return; }
+      reveal(r);
+    };
+
     const measure = (tries: number) => {
       if (!step.target) { reveal(null); return; }
       const node = targets.get(step.target);
@@ -312,7 +373,14 @@ function CoachOverlay({
           node.measureInWindow((x: number, y: number, w: number, h: number) => {
             if (cancelled) return;
             if (w > 0 && h > 0 && Number.isFinite(x) && Number.isFinite(y)) {
-              reveal({ x: x - (ox || 0), y: y - (oy || 0), w, h });
+              const r = { x: x - (ox || 0), y: y - (oy || 0), w, h };
+              const scroller = step.target ? scrollers.get(step.target) : undefined;
+              if (!onScreen(r) && scroller && !scrolled) {
+                scrolled = true;
+                holeTo(null, true); // darken while the page scrolls
+                scroller.scrollBy(r.y - sizeRef.current.h * 0.22);
+                later(() => measure(tries), 480); // measure again once the page has scrolled
+              } else show(r);
             } else retry();
           });
         });
@@ -357,6 +425,11 @@ function CoachOverlay({
 
   const sh = shown;
   const isLast = sh ? sh.index === total - 1 : false;
+  // Mateo guides the students; he shrinks on small phones so the card always fits
+  const { width: winW } = useWindowDimensions();
+  const mateoOn = role === 'student';
+  const mateoH = Math.round(Math.max(120, Math.min(170, winW * 0.42)));
+  const mateoW = Math.round(mateoH * 0.76);
 
   return (
     <View
@@ -393,47 +466,60 @@ function CoachOverlay({
           <Animated.View
             style={[
               styles.cardPos,
-              styles.card,
               { top: 0, opacity: cardOp, transform: [{ translateY: Animated.add(cardTop, cardSlide) }] },
             ]}
             onLayout={(e) => { cardHRef.current = e.nativeEvent.layout.height; }}
           >
-              <View style={styles.topRow}>
-                <Text style={styles.counter}>{sh.index + 1} OF {total}</Text>
-                <TouchableOpacity
-                  onPress={skip}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Skip"
-                >
-                  <Text style={styles.skip}>Skip</Text>
-                </TouchableOpacity>
-              </View>
-              <Text style={styles.title}>{sh.step.title}</Text>
-              <Text style={styles.body}>{sh.step.body}</Text>
-
-              <View style={styles.btnRow}>
-                {sh.index > 0 ? (
-                  <TouchableOpacity style={styles.backBtn} onPress={onBack} accessibilityRole="button" accessibilityLabel="Back">
-                    <Ionicons name="arrow-back" size={18} color={BROWN} />
-                    <Text style={styles.backText}>Back</Text>
-                  </TouchableOpacity>
-                ) : null}
-                <TouchableOpacity
-                  style={[styles.nextBtn, isLast && styles.nextBtnLast]}
-                  onPress={() => (isLast ? closeThen(onNext) : onNext())}
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                >
-                  <Text style={[styles.nextText, isLast && styles.nextTextLast]}>{isLast ? (isTips ? 'Got it' : 'Done') : 'Next'}</Text>
-                </TouchableOpacity>
-              </View>
-
-              {isTips ? (
-                <TouchableOpacity onPress={() => closeThen(onTipsOff)} style={styles.tipsOff} accessibilityRole="button">
-                  <Text style={styles.tipsOffText}>Don't show tips again</Text>
-                </TouchableOpacity>
+            {/* Mateo (students) + the speech card */}
+            <View style={styles.speechRow}>
+              {mateoOn ? (
+                <Image
+                  source={MATEO[sh.step.pose ?? 'greeting']}
+                  resizeMode="contain"
+                  style={{ width: mateoW, height: mateoH, marginBottom: -6 }}
+                  accessibilityIgnoresInvertColors
+                />
               ) : null}
+              <View style={[styles.card, mateoOn && styles.cardSpeech]}>
+                <Text style={styles.kicker}>{mateoOn ? 'MATEO · HEAD WAITER' : isTips ? 'TIP' : `${sh.index + 1} OF ${total}`}</Text>
+                <Text style={styles.title}>{sh.step.title}</Text>
+                <Text style={styles.body}>{sh.step.body}</Text>
+              </View>
+            </View>
+
+            {/* controls */}
+            <View style={styles.controls}>
+              <View style={styles.pips} accessible accessibilityLabel={`Tip ${sh.index + 1} of ${total}`}>
+                {total > 1
+                  ? Array.from({ length: total }).map((_, i) => (
+                    <View key={i} style={[styles.pip, i === sh.index && styles.pipOn, i < sh.index && styles.pipDone]} />
+                  ))
+                  : null}
+              </View>
+              {!isLast ? (
+                <Pressable onPress={skip} style={styles.skipBtn} hitSlop={6} accessibilityRole="button" accessibilityLabel="Skip">
+                  <Text style={styles.skip}>Skip</Text>
+                </Pressable>
+              ) : null}
+              {sh.index > 0 ? (
+                <Pressable onPress={onBack} style={({ pressed }) => [styles.roundBtn, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityLabel="Back">
+                  <Ionicons name="chevron-back" size={18} color={COLORS.paper} />
+                </Pressable>
+              ) : null}
+              <Pressable
+                style={({ pressed }) => [styles.nextBtn, isLast && styles.nextBtnLast, pressed && { transform: [{ scale: 0.96 }] }]}
+                onPress={() => (isLast ? closeThen(onNext) : onNext())}
+                accessibilityRole="button"
+              >
+                <Text style={styles.nextText}>{isLast ? (isTips ? 'Got it' : mateoOn ? 'Start playing' : 'Done') : 'Next'}</Text>
+              </Pressable>
+            </View>
+
+            {isTips ? (
+              <TouchableOpacity onPress={() => closeThen(onTipsOff)} style={styles.tipsOff} accessibilityRole="button">
+                <Text style={styles.tipsOffText}>Don't show tips again</Text>
+              </TouchableOpacity>
+            ) : null}
           </Animated.View>
         ) : null}
       </Animated.View>
@@ -477,26 +563,37 @@ export function GuidedTourRow() {
 const styles = StyleSheet.create({
   fill: { ...StyleSheet.absoluteFillObject, zIndex: 9999, elevation: 50 },
   dim: { position: 'absolute', backgroundColor: DIM },
-  ring: { position: 'absolute', borderRadius: 18, borderWidth: 3, borderColor: GOLD },
-  cardPos: { position: 'absolute', left: 16, right: 16 },
+  ring: { position: 'absolute', borderRadius: 16, borderWidth: 3, borderStyle: 'dashed', borderColor: COLORS.goldLight },
+  cardPos: { position: 'absolute', left: 12, right: 12 },
+  speechRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   card: {
-    backgroundColor: '#FFFFFF', borderRadius: 24, padding: 20,
-    elevation: 12, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, shadowOffset: { width: 0, height: 6 },
+    flex: 1, backgroundColor: COLORS.paper, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12,
+    ...(Platform.select({
+      ios: { shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 14, shadowOffset: { width: 0, height: 8 } },
+      default: { elevation: 12 },
+    }) as object),
   },
-  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  counter: { fontSize: 12, fontWeight: '800', letterSpacing: 1, color: MUTED },
-  skip: { fontSize: 15, fontWeight: '800', color: BROWN },
-  title: { fontSize: 22, fontWeight: '900', color: BROWN, marginBottom: 6 },
-  body: { fontSize: 16, lineHeight: 23, color: MUTED },
-  btnRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
-  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 50, paddingHorizontal: 16, borderRadius: 14, borderWidth: 1.5, borderColor: LINE },
-  backText: { fontSize: 15, fontWeight: '800', color: BROWN },
-  nextBtn: { flex: 1, height: 50, borderRadius: 14, backgroundColor: BROWN, alignItems: 'center', justifyContent: 'center' },
-  nextBtnLast: { backgroundColor: GOLD },
-  nextText: { fontSize: 16, fontWeight: '800', color: '#FFFFFF' },
-  nextTextLast: { color: '#3A2B1A' },
-  tipsOff: { alignSelf: 'center', marginTop: 12, paddingVertical: 6 },
-  tipsOffText: { fontSize: 13, fontWeight: '700', color: MUTED, textDecorationLine: 'underline' },
+  // speech bubble: the corner next to Mateo is sharp
+  cardSpeech: { borderBottomLeftRadius: 4 },
+  kicker: { fontFamily: FONT.heavy, fontSize: 11, letterSpacing: 1.3, color: COLORS.redLabel },
+  title: { fontFamily: FONT.display, fontSize: 19, lineHeight: 24, color: COLORS.ink, marginTop: 2 },
+  body: { fontFamily: FONT.body, fontSize: 15, lineHeight: 21, color: COLORS.body, marginTop: 4 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
+  pips: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 },
+  pip: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(251,243,226,0.35)' },
+  pipDone: { backgroundColor: COLORS.goldLight },
+  pipOn: { width: 22, backgroundColor: COLORS.goldLight },
+  skipBtn: { minHeight: 44, paddingHorizontal: 10, justifyContent: 'center' },
+  skip: { fontFamily: FONT.heavy, fontSize: 15, color: COLORS.paperInset },
+  roundBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: 'rgba(251,243,226,0.6)', alignItems: 'center', justifyContent: 'center' },
+  nextBtn: {
+    minHeight: 44, paddingHorizontal: 20, borderRadius: 999, backgroundColor: COLORS.red, alignItems: 'center', justifyContent: 'center',
+    borderBottomWidth: 3, borderBottomColor: COLORS.redShadow,
+  },
+  nextBtnLast: { backgroundColor: COLORS.green, borderBottomColor: COLORS.greenDark },
+  nextText: { fontFamily: FONT.heavy, fontSize: 15, color: COLORS.paper, includeFontPadding: false },
+  tipsOff: { alignSelf: 'center', marginTop: 10, paddingVertical: 8 },
+  tipsOffText: { fontFamily: FONT.bold, fontSize: 13, color: COLORS.paperInset, textDecorationLine: 'underline' },
 
   row: { marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFFFFF', borderRadius: 14, paddingVertical: 14, paddingHorizontal: 14 },
   rowText: { fontSize: 14, fontWeight: '800', color: BROWN },

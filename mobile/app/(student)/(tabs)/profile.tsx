@@ -1,14 +1,23 @@
 // mobile/app/(student)/(tabs)/profile.tsx
+// Student profile in the café style (Profile v2 canvas):
+//   - sticky top bar: back button, "Profile", Edit
+//   - name tag: photo in a red ring, TLEQUEST CREW, name, @username, class pill
+//   - chalkboard with points + badges
+//   - ACCOUNT (school, email, username, change password), MY CLASS (class & group, join another class)
+//   - THEME (Café / School Blue), HELP (guided tour with Mateo, how it works, tips, terms)
+//   - "Review the app" chalkboard with Mateo + TO DO / SENT stamp, Sign out
+// Edit mode keeps the same fields and saving as before, restyled.
+// Sizes scale with the phone width; all motion runs on the native driver.
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
-  View, Text, Image, TextInput, ScrollView, TouchableOpacity, StyleSheet,
-  ActivityIndicator, RefreshControl, Alert, Modal, Pressable,
+  View, Text, Image, TextInput, ScrollView, StyleSheet, ActivityIndicator, RefreshControl, Alert, Modal,
+  Animated, Pressable, useWindowDimensions, Platform, KeyboardAvoidingView, Keyboard,
 } from 'react-native';
-import { T, HEADER_BG, HEADER_TEXT, activeTheme } from '../../../src/theme/theme';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import Svg, { Defs, LinearGradient, Stop, Rect, Pattern, Line } from 'react-native-svg';
 
 import { useAuth } from '../../../src/context/AuthContext';
 import { useToast } from '../../../src/components/Toast';
@@ -16,59 +25,38 @@ import { shrinkAvatar } from '../../../src/utils/shrinkAvatar';
 import { updateMyProfile } from '../../../src/api/accounts';
 import { loadProfile, getCachedProfile, setCachedProfile, peekSavedProfile } from '../../../src/utils/profileStore';
 import { getMyRewards, getMyRewardSummary } from '../../../src/api/rewards';
+import { getMyReview } from '../../../src/api/feedback';
 import { FullUser, ProfileUpdatePayload } from '../../../src/types/accounts';
 import { StudentReward } from '../../../src/types/rewards';
-import { getMediaUrl, thumbUrl } from '../../../src/utils/media';
-import ThemePicker from '../../../src/components/ThemePicker';
+import { thumbUrl } from '../../../src/utils/media';
 import ConfirmModal from '../../../src/components/ConfirmModal';
-import { ReviewAppRow, useReviewBeforeSignOut } from '../../../src/components/ReviewAppRow';
+import { useReviewBeforeSignOut } from '../../../src/components/ReviewAppRow';
 import AvatarCropModal from '../../../src/components/AvatarCropModal';
-import { HowItWorksRow } from '../../../src/components/HowItWorks';
-import { GuidedTourRow } from '../../../src/components/CoachTour';
-import { LegalRow } from '../../../src/components/LegalDocs';
+import HowItWorks from '../../../src/components/HowItWorks';
+import { useCoach } from '../../../src/components/CoachTour';
+import { LegalModal } from '../../../src/components/LegalDocs';
 import { FadeIn, PressableScale, CountUp, Pop } from '../../../src/components/Motion';
 import { NAV_CLEARANCE } from '../../../src/components/FloatingTabBar';
 import BlockLoader from '../../../src/components/BlockLoader';
+import CafeLoader, { CAFE_BG } from '../../../src/components/CafeLoader';
+import { activeTheme, saveTheme, ThemeKey, COLORS, FONT } from '../../../src/theme/theme';
+import { reloadApp } from '../../../src/theme/reload';
+import { useClassScope } from '../../../src/utils/selectedClass';
 
-const CREAM = T('#F2E4C4');
-const FIELD_BG = '#F7EBD0';
-const GOLD = T('#F9C544');
-const BROWN = T('#3A2B1A');
-const BUTTON = T('#5C3A2E');
-const MUTED = T('#8A6A2A');
-const BORDER = T('#EADEC9');
-const RED = '#B3261E';
+const MATEO_HELLO = require('../../../assets/images/mateo/mateo-waving.png');
+const MATEO_POINT = require('../../../assets/images/mateo/mateo-pointing.png');
+const ratioOf = (src: any, fallback: number) => {
+  const a = Image.resolveAssetSource(src);
+  return a && a.width ? a.height / a.width : fallback;
+};
+const MATEO_HELLO_RATIO = ratioOf(MATEO_HELLO, 420 / 307); // height / width
+const MATEO_POINT_RATIO = ratioOf(MATEO_POINT, 420 / 338);
+const MAX_CONTENT_W = 560;
 
-// Theme-aware colors for the redesigned view mode
-const IS_SCHOOL = activeTheme === 'school';
-const HERO_BG = IS_SCHOOL ? HEADER_BG : GOLD;
-const HERO_TEXT = IS_SCHOOL ? '#FFFFFF' : BROWN;
-const HERO_SUB = IS_SCHOOL ? '#DCE7F7' : '#6B4E1B';
-const RING = IS_SCHOOL ? '#F2B84B' : '#EA580C';
-const POINTS_BG = IS_SCHOOL ? '#8FC1F2' : '#EA580C';
-const POINTS_TEXT = IS_SCHOOL ? '#18303D' : '#FFFFFF';
-const BADGES_BG = IS_SCHOOL ? '#1E4D8F' : '#5C2C16';
-const BADGES_TEXT = '#FFFFFF';
-// Edit mode colors
-const EDIT_TOP_BG = IS_SCHOOL ? HEADER_BG : CREAM;
-const EDIT_TOP_TEXT = IS_SCHOOL ? '#FFFFFF' : BROWN;
-const EDIT_CANCEL = IS_SCHOOL ? '#DCE7F7' : MUTED;
-const EDIT_SAVE_BG = IS_SCHOOL ? '#F2B84B' : BUTTON;
-const EDIT_SAVE_TEXT = IS_SCHOOL ? '#18303D' : '#FFFFFF';
-const EDIT_FIELD_BG = IS_SCHOOL ? '#EAF1FB' : FIELD_BG;
-const EDIT_FOCUS = IS_SCHOOL ? '#1E4D8F' : BUTTON;
-const EDIT_ICON_BG = IS_SCHOOL ? '#1E4D8F' : GOLD;
-const EDIT_ICON_COLOR = IS_SCHOOL ? '#FFFFFF' : BROWN;
-const ROW_TINTS = IS_SCHOOL ? ['#1E4D8F', '#2F6FD0', '#F2B84B'] : ['#EA580C', '#8A5A3A', '#F5B921'];
-
-interface BadgeSummary {
-  rewardId: number;
-  name: string;
-  imageUrl: string | null;
-  description: string;
-  count: number;
-  earliestEarnedAt: string;
-}
+const THEMES: { key: ThemeKey; name: string; bar: string; page: string; btn: string; btnText: string }[] = [
+  { key: 'default', name: 'Default', bar: '#3A2418', page: '#FBF3E2', btn: '#B8322A', btnText: '#FBF3E2' },
+  { key: 'school', name: 'School Blue', bar: '#1E4D8F', page: '#FAF6E8', btn: '#18303D', btnText: '#F2B84B' },
+];
 
 interface EditableFields {
   first_name: string;
@@ -86,16 +74,84 @@ const EMPTY_FIELDS: EditableFields = {
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
+const shadow = (o: number, r: number, y: number, e: number) =>
+  Platform.select({
+    ios: { shadowColor: '#000', shadowOpacity: o, shadowRadius: r, shadowOffset: { width: 0, height: y } },
+    default: { elevation: e },
+  }) as object;
+
+// ---------------------------------------------------------------- small pieces
+function Kicker({ children, size }: { children: React.ReactNode; size: number }) {
+  return <Text style={[styles.kicker, { fontSize: size }]}>{children}</Text>;
+}
+
+function Row({
+  icon, label, sub, onPress, last, k, right, iconNode,
+}: {
+  icon?: IconName; label: string; sub?: string; onPress: () => void; last?: boolean; k: number; right?: React.ReactNode; iconNode?: React.ReactNode;
+}) {
+  const s = (v: number) => Math.round(v * k);
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={sub ? `${label}. ${sub}` : label}
+      style={({ pressed }) => [styles.row, { minHeight: Math.max(52, s(56)), gap: s(12) }, !last && styles.rowLine, pressed && { opacity: 0.6 }]}
+    >
+      {iconNode ?? (
+        <View style={{ width: s(36), alignItems: 'center' }}>
+          <Ionicons name={icon!} size={s(21)} color={COLORS.muted} />
+        </View>
+      )}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={[styles.rowLabel, { fontSize: s(15) }]} numberOfLines={1}>{label}</Text>
+        {sub ? <Text style={[styles.rowSub, { fontSize: s(13) }]} numberOfLines={1}>{sub}</Text> : null}
+      </View>
+      {right ?? <Ionicons name="chevron-forward" size={s(17)} color={COLORS.faint} />}
+    </Pressable>
+  );
+}
+
+function Card({ children, k, pin, style }: { children: React.ReactNode; k: number; pin?: boolean; style?: any }) {
+  const s = (v: number) => Math.round(v * k);
+  return (
+    <View style={[styles.card, { paddingHorizontal: s(14), paddingTop: s(14), paddingBottom: s(4) }, style]}>
+      {pin ? <View style={[styles.pin, { width: s(16), height: s(16), borderRadius: s(8) }]} /> : null}
+      {children}
+    </View>
+  );
+}
+
+/** Mateo waving in a round frame: the picture fills the circle width, top part shown (like the canvas). */
+function MateoFace({ size }: { size: number }) {
+  const w = size;
+  const h = size * (MATEO_HELLO_RATIO);
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', backgroundColor: COLORS.goldLight }}>
+      <Image source={MATEO_HELLO} style={{ position: 'absolute', left: 0, top: -(h - size) * 0.08, width: w, height: h }} />
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------- screen
 export default function StudentProfile() {
-  const { signOut } = useAuth();
   const { signOutAfterReviewPrompt, reviewPrompt } = useReviewBeforeSignOut('student');
   const [showSignOut, setShowSignOut] = useState(false);
   const router = useRouter();
   const toast = useToast();
+  const coach = useCoach();
+  const scope = useClassScope();
+  const insets = useSafeAreaInsets();
+  const { width: winW } = useWindowDimensions();
+  const contentW = Math.min(winW, MAX_CONTENT_W);
+  const k = Math.max(0.82, Math.min(contentW / 390, 1.22));
+  const s = (v: number) => Math.round(v * k);
+  const pad = s(16);
 
   const [profile, setProfile] = useState<FullUser | null>(getCachedProfile());
   const [rewards, setRewards] = useState<StudentReward[]>([]);
   const [summary, setSummary] = useState<{ points: number; badges: number } | null>(null);
+  const [reviewSent, setReviewSent] = useState<boolean | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState('');
 
@@ -106,17 +162,53 @@ export default function StudentProfile() {
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof EditableFields, string>>>({});
   const [pendingImage, setPendingImage] = useState<{ uri: string; name: string; type: string } | null>(null);
   const [cropSource, setCropSource] = useState<string | null>(null);
-  const [selectedBadge, setSelectedBadge] = useState<BadgeSummary | null>(null);
+
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [legalOpen, setLegalOpen] = useState(false);
+  const [tipsReset, setTipsReset] = useState(false);
+  const [theme, setTheme] = useState<ThemeKey>(activeTheme);
+  const [applying, setApplying] = useState<ThemeKey | null>(null);
+  const [headerH, setHeaderH] = useState(insets.top + s(60));
+
+  // Edit mode: keep the field you are typing in above the keyboard (Android runs edge-to-edge,
+  // so the window is not resized for the keyboard: we scroll the field into view ourselves)
+  const editScrollRef = useRef<ScrollView>(null);
+  const editOffset = useRef(0);
+  const focusedInput = useRef<TextInput | null>(null);
+  const keyboardTop = useRef<number | null>(null);
+  const revealFocused = useCallback(() => {
+    const input = focusedInput.current;
+    const kbTop = keyboardTop.current;
+    if (!input || kbTop == null) return;
+    input.measureInWindow((_x, y, _w, h) => {
+      const overlap = y + h + 24 - kbTop;
+      if (overlap > 0) editScrollRef.current?.scrollTo({ y: editOffset.current + overlap, animated: true });
+    });
+  }, []);
+  useEffect(() => {
+    if (!isEditing) return;
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', (e) => {
+      keyboardTop.current = e.endCoordinates.screenY;
+      setTimeout(revealFocused, Platform.OS === 'ios' ? 280 : 60);
+    });
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => { keyboardTop.current = null; });
+    return () => { show.remove(); hide.remove(); };
+  }, [isEditing, revealFocused]);
+  const onFieldFocus = useCallback((input: TextInput | null) => {
+    focusedInput.current = input;
+    setTimeout(revealFocused, 60); // keyboard already open: moving to another field
+  }, [revealFocused]);
 
   async function loadData() {
     setError('');
     try {
-      // Each part shows up as soon as it arrives (the profile does not wait for the rewards)
+      // each part shows up as soon as it arrives (the profile does not wait for the rewards)
       const rewardsPart = Promise.all([
         getMyRewards().then(setRewards),
         getMyRewardSummary()
-          .then((s) => setSummary(s ? { points: s.total_points, badges: s.total_badges } : null))
+          .then((x) => setSummary(x ? { points: x.total_points, badges: x.total_badges } : null))
           .catch(() => {}),
+        getMyReview().then((r) => setReviewSent(r.submitted)).catch(() => {}),
       ]);
       const profileData = await loadProfile();
       setProfile(profileData);
@@ -130,15 +222,15 @@ export default function StudentProfile() {
   useEffect(() => {
     if (profile) return;
     peekSavedProfile().then((p) => { if (p) setProfile((cur) => cur ?? p); });
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Refetch when the tab gains focus, but never overwrite the form while editing.
+  // Refetch when the tab gains focus, but never overwrite the form while editing
   const editingRef = useRef(false);
   editingRef.current = isEditing;
   useFocusEffect(
     useCallback(() => {
       if (!editingRef.current) loadData();
-    }, [])
+    }, []), // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   async function handleRefresh() {
@@ -148,7 +240,7 @@ export default function StudentProfile() {
   }
 
   const isDirty =
-    pendingImage !== null || (Object.keys(fields) as (keyof EditableFields)[]).some((k) => fields[k] !== initialFields[k]);
+    pendingImage !== null || (Object.keys(fields) as (keyof EditableFields)[]).some((key) => fields[key] !== initialFields[key]);
 
   function startEditing() {
     if (!profile) return;
@@ -194,12 +286,9 @@ export default function StudentProfile() {
       Alert.alert('Permission needed', 'Please allow photo library access to change your profile picture.');
       return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'], allowsEditing: false, quality: 1,
-    });
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 1 });
     if (result.canceled || !result.assets?.[0]) return;
-    // our own crop screen (big Crop button) opens next; the cropped picture is saved by handleCropped
-    setCropSource(result.assets[0].uri);
+    setCropSource(result.assets[0].uri); // our own crop screen opens next
   }
 
   async function handleCropped(croppedUri: string) {
@@ -232,7 +321,6 @@ export default function StudentProfile() {
         section: fields.section.trim(),
       };
       if (pendingImage) payload.profile_picture = pendingImage;
-
       const updated = await updateMyProfile(payload);
       setCachedProfile(updated);
       setProfile(updated);
@@ -240,83 +328,113 @@ export default function StudentProfile() {
       toast.success('Profile updated');
     } catch (e: any) {
       const data = e?.response?.data;
-      if (data?.email?.[0]) {
-        setFieldErrors((prev) => ({ ...prev, email: data.email[0] }));
-      }
+      if (data?.email?.[0]) setFieldErrors((prev) => ({ ...prev, email: data.email[0] }));
       toast.error(data?.email?.[0] || data?.detail || 'Could not save changes. Please try again.');
     } finally {
       setIsSaving(false);
     }
   }
 
-
-  function confirmSignOut() {
-    setShowSignOut(true);
+  async function chooseTheme(key: ThemeKey) {
+    if (key === theme || applying) return;
+    setTheme(key);
+    setApplying(key);
+    await saveTheme(key);
+    setTimeout(() => { reloadApp(); }, 450); // let the cover paint before the app restarts
   }
 
-  // ---- totals + deduped badges ----
+  // sticky bar backdrop + photo parallax
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const backdrop = scrollY.interpolate({ inputRange: [0, s(40)], outputRange: [0, 1], extrapolate: 'clamp' });
+  const photoH = s(760);
+  const photoShift = scrollY.interpolate({ inputRange: [-200, 0, photoH], outputRange: [-100, 0, photoH * 0.35], extrapolate: 'clamp' });
+
+  // ---- totals ----
   const totalPoints = summary ? summary.points : rewards.reduce((sum, r) => sum + (r.points_awarded || 0), 0);
-  const badgeMap = new Map<number, BadgeSummary>();
-  rewards
-    .filter((r) => r.reward_detail.reward_type === 'badge')
-    .forEach((r) => {
-      const existing = badgeMap.get(r.reward);
-      if (existing) {
-        existing.count += 1;
-        if (r.earned_at < existing.earliestEarnedAt) existing.earliestEarnedAt = r.earned_at;
-      } else {
-        badgeMap.set(r.reward, {
-          rewardId: r.reward,
-          name: r.reward_detail.reward_name,
-          imageUrl: getMediaUrl(r.reward_detail.badge_image),
-          description: r.reward_detail.description,
-          count: 1,
-          earliestEarnedAt: r.earned_at,
-        });
-      }
-    });
-  const badges = Array.from(badgeMap.values());
   const badgeTotal = summary ? summary.badges : rewards.filter((r) => r.reward_detail.reward_type === 'badge').length;
 
+  const background = (
+    <Svg width={winW} height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Defs>
+        <Pattern id="pfPlanks" width={s(64)} height={10} patternUnits="userSpaceOnUse">
+          <Line x1="1" y1="0" x2="1" y2="10" stroke="rgba(0,0,0,0.18)" strokeWidth={2} />
+        </Pattern>
+      </Defs>
+      <Rect x="0" y="0" width={winW} height="100%" fill={COLORS.woodFloor} />
+      <Rect x="0" y="0" width={winW} height="100%" fill="url(#pfPlanks)" />
+    </Svg>
+  );
+
+  const photo = (
+    <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: winW, height: photoH, transform: [{ translateY: photoShift }] }}>
+      <Image source={CAFE_BG} resizeMode="cover" style={{ width: winW, height: photoH }} fadeDuration={0} />
+      <Svg width={winW} height={photoH} style={StyleSheet.absoluteFill}>
+        <Defs>
+          <LinearGradient id="pfDim" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor="#24160E" stopOpacity="0.45" />
+            <Stop offset="0.55" stopColor="#24160E" stopOpacity="0.7" />
+            <Stop offset="1" stopColor={COLORS.woodFloor} stopOpacity="1" />
+          </LinearGradient>
+        </Defs>
+        <Rect x="0" y="0" width={winW} height={photoH} fill="url(#pfDim)" />
+      </Svg>
+    </Animated.View>
+  );
+
   if (!profile) {
+    if (!error) return <CafeLoader />;
     return (
-      <SafeAreaView style={styles.screen}>
-        <View style={styles.centerFill}>
-          {error ? (
-            <>
-              <Ionicons name="cloud-offline-outline" size={40} color={MUTED} />
-              <Text style={styles.errorText}>{error}</Text>
-              <TouchableOpacity style={styles.retryButton} onPress={handleRefresh}>
-                <Text style={styles.retryButtonText}>Try Again</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            <BlockLoader />
-          )}
+      <View style={[styles.screen, { alignItems: 'center', justifyContent: 'center', padding: s(24) }]}>
+        {background}
+        <View style={[styles.card, { padding: s(20), alignItems: 'center', gap: s(12), width: contentW - pad * 2 }]}>
+          <Ionicons name="cloud-offline-outline" size={s(36)} color={COLORS.muted} />
+          <Text style={[styles.body, { fontSize: s(15), textAlign: 'center' }]}>{error}</Text>
+          <PressableScale onPress={handleRefresh} style={[styles.btn, styles.btnRed, { minHeight: s(48), paddingHorizontal: s(22) }]}>
+            <Text style={[styles.btnText, { fontSize: s(15), color: COLORS.paper }]}>Try again</Text>
+          </PressableScale>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   const p = profile.profile;
   const fullName = [p.first_name, p.last_name].filter(Boolean).join(' ') || profile.username;
-  const classLine = [p.grade_level, p.section].filter(Boolean).join(' • ');
-  const avatarUrl = pendingImage?.uri || thumbUrl(p.profile_picture, 100);
+  const initials = ([p.first_name, p.last_name].filter(Boolean).map((x) => x!.trim()[0]).join('') || profile.username.slice(0, 2)).toUpperCase();
+  // the class the student is in right now (the one picked on Home); the profile's own grade/section only if no class yet
+  const cls = scope.classes.find((c) => c.id === scope.selectedId) || null;
+  const classLine = cls
+    ? (cls.section && !cls.class_name.toLowerCase().includes(cls.section.toLowerCase())
+      ? `${cls.class_name} · ${cls.section}`
+      : cls.class_name)
+    : [p.grade_level, p.section].filter(Boolean).join(' · ');
+  const avatarUrl = pendingImage?.uri || thumbUrl(p.profile_picture, 200);
 
+  const AV = s(116);
   const avatar = (
-    <View style={styles.avatarRing}>
-      {avatarUrl ? (
-        <Image source={{ uri: avatarUrl }} style={styles.avatarImage} />
-      ) : (
-        <View style={[styles.avatarImage, styles.avatarFallback]}>
-          <Ionicons name="person" size={44} color={BROWN} />
+    <View style={[styles.avatarOuter, { width: AV, height: AV, borderRadius: AV / 2, padding: s(5) }]}>
+      <View style={[styles.avatarInner, { borderWidth: s(4) }]}>
+        {avatarUrl ? (
+          <Image source={{ uri: avatarUrl }} style={StyleSheet.absoluteFill} />
+        ) : (
+          <Text style={[styles.initials, { fontSize: s(38) }]}>{initials}</Text>
+        )}
+      </View>
+      {isEditing ? (
+        <View style={[styles.camBadge, { width: s(34), height: s(34), borderRadius: s(17) }]}>
+          <Ionicons name="camera" size={s(16)} color={COLORS.paper} />
         </View>
-      )}
-      {isEditing && (
-        <View style={styles.avatarEditBadge}>
-          <Ionicons name="camera" size={14} color="#fff" />
-        </View>
-      )}
+      ) : null}
+    </View>
+  );
+
+  const topBar = (left: React.ReactNode, title: string, right: React.ReactNode, showBackdrop: boolean) => (
+    <View style={[styles.topBar, { paddingTop: insets.top + s(8), paddingBottom: s(10) }]} onLayout={(e) => setHeaderH(e.nativeEvent.layout.height)}>
+      {showBackdrop ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.topBarBackdrop, { opacity: backdrop }]} /> : null}
+      <View style={[styles.rowC, { width: contentW, paddingHorizontal: pad, gap: s(12) }]}>
+        {left}
+        <Text style={[styles.title, { fontSize: s(26) }]} numberOfLines={1} adjustsFontSizeToFit>{title}</Text>
+        {right}
+      </View>
     </View>
   );
 
@@ -325,205 +443,352 @@ export default function StudentProfile() {
   // =========================================================================
   if (isEditing) {
     return (
-      <SafeAreaView style={[styles.screen, { backgroundColor: EDIT_TOP_BG }]} edges={['top']}>
-        <View style={styles.editBar}>
-          <TouchableOpacity onPress={cancelEditing} disabled={isSaving} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Text style={styles.cancelText}>Cancel</Text>
-          </TouchableOpacity>
-          <Text style={styles.editTitle}>Edit Profile</Text>
-          <TouchableOpacity
-            style={[styles.saveButton, (!isDirty || isSaving) && { opacity: 0.5 }]}
-            onPress={handleSave}
-            disabled={!isDirty || isSaving}
+      <View style={styles.screen}>
+        {background}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+          <ScrollView
+            ref={editScrollRef}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ alignItems: 'center', paddingTop: headerH + s(10), paddingBottom: NAV_CLEARANCE + s(120) }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            scrollEventThrottle={16}
+            onScroll={(e) => { editOffset.current = e.nativeEvent.contentOffset.y; }}
+            showsVerticalScrollIndicator={false}
           >
-            {isSaving ? <ActivityIndicator size="small" color={EDIT_SAVE_TEXT} /> : <Text style={styles.saveButtonText}>Save</Text>}
-          </TouchableOpacity>
-        </View>
-
-        <ScrollView style={{ flex: 1, backgroundColor: CREAM }} contentContainerStyle={styles.editContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <View style={styles.editAvatarBlock}>
-            <TouchableOpacity onPress={handlePickPhoto} activeOpacity={0.8}>{avatar}</TouchableOpacity>
-            <TouchableOpacity onPress={handlePickPhoto}>
-              <Text style={styles.changePhotoText}>{pendingImage ? 'Choose a different photo' : 'Change photo'}</Text>
-            </TouchableOpacity>
-          </View>
-          <AvatarCropModal
-            visible={cropSource !== null}
-            uri={cropSource}
-            onCancel={() => setCropSource(null)}
-            onDone={handleCropped}
-          />
-
-          <SectionCard icon="person" title="Personal">
-            <Field label="FIRST NAME" value={fields.first_name} onChangeText={(v) => updateField('first_name', v)} error={fieldErrors.first_name} />
-            <Field label="MIDDLE NAME" value={fields.middle_name} onChangeText={(v) => updateField('middle_name', v)} optional />
-            <Field label="LAST NAME" value={fields.last_name} onChangeText={(v) => updateField('last_name', v)} error={fieldErrors.last_name} />
-          </SectionCard>
-
-          <SectionCard icon="mail" title="Contact">
-            <Field
-              label="EMAIL"
-              value={fields.email}
-              onChangeText={(v) => updateField('email', v)}
-              error={fieldErrors.email}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              optional
-            />
-          </SectionCard>
-
-          <SectionCard icon="school" title="School">
-            <Field label="SCHOOL" value={fields.school} onChangeText={(v) => updateField('school', v)} optional />
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Field label="GRADE LEVEL" value={fields.grade_level} onChangeText={(v) => updateField('grade_level', v)} optional />
+            {photo}
+            <View style={{ width: contentW, paddingHorizontal: pad, gap: s(16) }}>
+              <View style={{ alignItems: 'center', gap: s(8) }}>
+                <Pressable onPress={handlePickPhoto} accessibilityRole="button" accessibilityLabel="Change photo">{avatar}</Pressable>
+                <Pressable onPress={handlePickPhoto} hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
+                  <Text style={[styles.link, { fontSize: s(15) }]}>{pendingImage ? 'Choose a different photo' : 'Change photo'}</Text>
+                </Pressable>
               </View>
-              <View style={{ flex: 1 }}>
-                <Field label="SECTION" value={fields.section} onChangeText={(v) => updateField('section', v)} optional />
+
+              <Card k={k} pin>
+                <Kicker size={s(12)}>PERSONAL</Kicker>
+                <Field k={k} onFocused={onFieldFocus} label="First name" value={fields.first_name} onChangeText={(v) => updateField('first_name', v)} error={fieldErrors.first_name} />
+                <Field k={k} onFocused={onFieldFocus} label="Middle name" value={fields.middle_name} onChangeText={(v) => updateField('middle_name', v)} optional />
+                <Field k={k} onFocused={onFieldFocus} label="Last name" value={fields.last_name} onChangeText={(v) => updateField('last_name', v)} error={fieldErrors.last_name} />
+              </Card>
+
+              <Card k={k}>
+                <Kicker size={s(12)}>CONTACT</Kicker>
+                <Field
+                  k={k} onFocused={onFieldFocus} label="Email" value={fields.email} onChangeText={(v) => updateField('email', v)} error={fieldErrors.email}
+                  keyboardType="email-address" autoCapitalize="none" optional
+                />
+              </Card>
+
+              <Card k={k}>
+                <Kicker size={s(12)}>SCHOOL</Kicker>
+                <Field k={k} onFocused={onFieldFocus} label="School" value={fields.school} onChangeText={(v) => updateField('school', v)} optional />
+                <View style={{ flexDirection: 'row', gap: s(10) }}>
+                  <View style={{ flex: 1 }}>
+                    <Field k={k} onFocused={onFieldFocus} label="Grade level" value={fields.grade_level} onChangeText={(v) => updateField('grade_level', v)} optional />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Field k={k} onFocused={onFieldFocus} label="Section" value={fields.section} onChangeText={(v) => updateField('section', v)} optional />
+                  </View>
+                </View>
+              </Card>
+
+              <View style={[styles.rowC, { gap: s(8), paddingHorizontal: s(4) }]}>
+                <Ionicons name="lock-closed" size={s(14)} color={COLORS.chalkMuted} />
+                <Text style={[styles.lockedText, { fontSize: s(13), lineHeight: s(18) }]}>
+                  Your username (@{profile.username}) can only be changed by your teacher or admin.
+                </Text>
               </View>
             </View>
-          </SectionCard>
+          </ScrollView>
+        </KeyboardAvoidingView>
 
-          <View style={styles.lockedRow}>
-            <Ionicons name="lock-closed" size={14} color={MUTED} />
-            <Text style={styles.lockedText}>Username (@{profile.username}) can only be changed by your teacher or admin.</Text>
-          </View>
-        </ScrollView>
-      </SafeAreaView>
+        <View style={styles.topBarWrap} pointerEvents="box-none">
+          {topBar(
+            <PressableScale
+              onPress={cancelEditing}
+              disabled={isSaving}
+              style={[styles.pill, { minHeight: 44, paddingHorizontal: s(14) }]}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.pillText, { fontSize: s(14) }]}>Cancel</Text>
+            </PressableScale>,
+            'Edit profile',
+            <PressableScale
+              onPress={handleSave}
+              disabled={!isDirty || isSaving}
+              style={[styles.btn, styles.btnRed, { minHeight: 44, paddingHorizontal: s(18) }, (!isDirty || isSaving) && { opacity: 0.5 }]}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !isDirty || isSaving }}
+            >
+              {isSaving ? <ActivityIndicator size="small" color={COLORS.paper} /> : <Text style={[styles.btnText, { fontSize: s(15), color: COLORS.paper }]}>Save</Text>}
+            </PressableScale>,
+            false,
+          )}
+        </View>
+        <AvatarCropModal visible={cropSource !== null} uri={cropSource} onCancel={() => setCropSource(null)} onDone={handleCropped} />
+      </View>
     );
   }
 
   // =========================================================================
   // VIEW MODE
   // =========================================================================
+  const applyingOption = THEMES.find((t) => t.key === applying) || null;
+  const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/(student)/(tabs)/home' as any));
+
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
-      {/* Fixed header: hero + stats stay in place while the rest scrolls */}
-      <View style={styles.fixedTop}>
-        <View style={styles.hero}>
-          <View style={styles.heroCircleA} />
-          <View style={styles.heroCircleB} />
-          <TouchableOpacity style={styles.heroEdit} onPress={startEditing} activeOpacity={0.85}>
-            <Ionicons name="pencil" size={14} color={BROWN} />
-            <Text style={styles.heroEditText}>Edit</Text>
-          </TouchableOpacity>
-          {avatar}
-          <Text style={styles.name} numberOfLines={2}>{fullName}</Text>
-          <Text style={styles.username}>@{profile.username}</Text>
-          {classLine ? (
-            <View style={styles.classPill}>
-              <Ionicons name="school" size={12} color={BROWN} />
-              <Text style={styles.classPillText}>{classLine}</Text>
-            </View>
-          ) : null}
-        </View>
-
-        <View style={styles.statsRow}>
-          <FadeIn delay={150} style={[styles.statCard, { backgroundColor: POINTS_BG }]}>
-            <Pop delay={400} style={styles.statIcon}><Ionicons name="star" size={16} color={BROWN} /></Pop>
-            <CountUp value={totalPoints} style={[styles.statValue, { color: POINTS_TEXT }]} delay={350} />
-            <Text style={[styles.statLabel, { color: POINTS_TEXT }]}>Points</Text>
-          </FadeIn>
-          <FadeIn delay={280} style={[styles.statCard, { backgroundColor: BADGES_BG }]}>
-            <Pop delay={530} style={styles.statIcon}><Ionicons name="ribbon" size={16} color={BROWN} /></Pop>
-            <CountUp value={badgeTotal} style={[styles.statValue, { color: BADGES_TEXT }]} delay={480} />
-            <Text style={[styles.statLabel, { color: BADGES_TEXT }]}>Badges</Text>
-          </FadeIn>
-        </View>
-      </View>
-
-      <ScrollView
+    <View style={styles.screen}>
+      {background}
+      <Animated.ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={{ alignItems: 'center', paddingTop: headerH + s(52), paddingBottom: NAV_CLEARANCE + s(16) }}
+        scrollEventThrottle={16}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} tintColor={BROWN} />}
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} tintColor={COLORS.goldLight} colors={[COLORS.red]} progressViewOffset={headerH} />}
       >
-        {/* Account */}
-        <FadeIn delay={200}>
-        <Text style={styles.sectionTitle}>Account</Text>
-        <View style={styles.infoCard}>
-          <InfoRow icon="school" label="School" value={p.school || '—'} tint={ROW_TINTS[0]} />
-          <InfoRow icon="mail" label="Email" value={p.email || '—'} tint={ROW_TINTS[1]} />
-          <InfoRow icon="at" label="Username" value={profile.username} tint={ROW_TINTS[2]} isLast />
+        {photo}
+        <View style={{ width: contentW, paddingHorizontal: pad, gap: s(18) }}>
+          {/* name tag */}
+          <FadeIn distance={10}>
+            <View style={[styles.nameTag, { paddingTop: AV * 0.6 + s(10), paddingBottom: s(18), paddingHorizontal: s(16) }]}>
+              <View style={{ position: 'absolute', top: -AV * 0.42, alignSelf: 'center' }}>{avatar}</View>
+              <Text style={[styles.kicker, { fontSize: s(11), letterSpacing: 1.6, textAlign: 'center' }]}>TLEQUEST CREW</Text>
+              <Text style={[styles.name, { fontSize: s(28), lineHeight: s(32), marginTop: s(4) }]} numberOfLines={2}>{fullName}</Text>
+              <Text style={[styles.handle, { fontSize: s(22), lineHeight: s(26) }]} numberOfLines={1}>@{profile.username}</Text>
+              {classLine ? (
+                <View style={[styles.classPill, { marginTop: s(10), paddingHorizontal: s(12), paddingVertical: s(5) }]}>
+                  <Ionicons name="school" size={s(14)} color={COLORS.goldLight} />
+                  <Text style={[styles.classPillText, { fontSize: s(13) }]} numberOfLines={1}>{classLine}</Text>
+                </View>
+              ) : null}
+            </View>
+          </FadeIn>
+
+          {/* points + badges */}
+          <FadeIn delay={90}>
+            <View style={[styles.board, { borderWidth: s(7) }]}>
+              {[
+                { key: 'pts', value: totalPoints, label: 'POINTS', icon: 'star' as IconName, color: COLORS.goldLight },
+                { key: 'bdg', value: badgeTotal, label: 'BADGES', icon: 'ribbon-outline' as IconName, color: COLORS.chalkMint },
+              ].map((x, i) => (
+                <View
+                  key={x.key}
+                  accessible
+                  accessibilityLabel={`${x.value} ${x.label.toLowerCase()}`}
+                  style={[styles.stat, { minHeight: s(96) }, i === 0 && styles.statLine]}
+                >
+                  <View style={[styles.rowC, { gap: s(8) }]}>
+                    <Pop delay={350 + i * 120}><Ionicons name={x.icon} size={s(24)} color={x.color} /></Pop>
+                    <CountUp value={x.value} delay={300 + i * 120} style={[styles.statValue, { fontSize: s(48), lineHeight: s(54), color: x.color }]} />
+                  </View>
+                  <Text style={[styles.statLabel, { fontSize: s(12) }]}>{x.label}</Text>
+                </View>
+              ))}
+            </View>
+          </FadeIn>
+
+          {/* account */}
+          <FadeIn delay={150}>
+            <Card k={k} pin>
+              <Kicker size={s(12)}>ACCOUNT</Kicker>
+              {[
+                ['School', p.school || '', 'Not added'],
+                ['Email', p.email || '', 'Not added'],
+                ['Username', profile.username, ''],
+              ].map(([label, value, empty]) => (
+                <View key={label} style={[styles.info, { minHeight: s(46), gap: s(12) }]}>
+                  <Text style={[styles.infoLabel, { fontSize: s(14) }]}>{label}</Text>
+                  <Text style={[styles.infoValue, { fontSize: s(15) }, !value && { color: COLORS.faint }]} numberOfLines={1}>{value || empty}</Text>
+                </View>
+              ))}
+              <Row
+                k={k} icon="key-outline" label="Change password" last
+                onPress={() => router.push({ pathname: '/change-password', params: { from: '/(student)/(tabs)/profile' } } as any)}
+              />
+            </Card>
+          </FadeIn>
+
+          {/* class */}
+          <FadeIn delay={200}>
+            <Card k={k}>
+              <Kicker size={s(12)}>MY CLASS</Kicker>
+              <Row
+                k={k} label="My class and group" sub={classLine || undefined}
+                iconNode={(
+                  <View style={[styles.iconDot, { width: s(36), height: s(36), borderRadius: s(18), backgroundColor: COLORS.green }]}>
+                    <Ionicons name="people" size={s(18)} color={COLORS.paper} />
+                  </View>
+                )}
+                onPress={() => router.push('/(student)/class-group' as any)}
+              />
+              <Row
+                k={k} label="Join another class" last
+                iconNode={(
+                  <View style={[styles.iconDot, styles.iconDash, { width: s(36), height: s(36), borderRadius: s(18) }]}>
+                    <Ionicons name="add" size={s(20)} color={COLORS.red} />
+                  </View>
+                )}
+                onPress={() => router.push('/(student)/join-class' as any)}
+              />
+            </Card>
+          </FadeIn>
+
+          {/* theme */}
+          <FadeIn delay={240}>
+            <Card k={k} style={{ paddingBottom: s(14) }}>
+              <Kicker size={s(12)}>THEME</Kicker>
+              <View style={{ flexDirection: 'row', gap: s(12), marginTop: s(8) }} accessibilityRole="radiogroup">
+                {THEMES.map((t) => {
+                  const on = theme === t.key;
+                  return (
+                    <PressableScale
+                      key={t.key}
+                      onPress={() => chooseTheme(t.key)}
+                      containerStyle={{ flex: 1 }}
+                      style={[styles.themeCard, on ? styles.themeOn : styles.themeOff, { padding: s(8) }]}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on }}
+                      accessibilityLabel={`${t.name} theme`}
+                    >
+                      <View style={[styles.themePreview, { height: s(72), backgroundColor: t.page }]}>
+                        <View style={{ height: s(22), backgroundColor: t.bar }} />
+                        <View style={[styles.themeBtn, { backgroundColor: t.btn, left: s(10), bottom: s(10) }]}>
+                          <Text style={[styles.themeBtnText, { color: t.btnText, fontSize: s(11) }]}>Button</Text>
+                        </View>
+                      </View>
+                      <View style={[styles.rowC, { justifyContent: 'center', gap: 6, marginTop: s(8) }]}>
+                        {on ? <Pop><Ionicons name="checkmark-circle" size={s(17)} color={COLORS.greenBright} /></Pop> : null}
+                        <Text style={[styles.themeName, { fontSize: s(14) }]} numberOfLines={1}>{t.name}</Text>
+                      </View>
+                    </PressableScale>
+                  );
+                })}
+              </View>
+            </Card>
+          </FadeIn>
+
+          {/* help */}
+          <FadeIn delay={280}>
+            <Card k={k}>
+              <Kicker size={s(12)}>HELP</Kicker>
+              {coach ? (
+                <Row
+                  k={k} label="Guided tour" sub="Walk around the app with Mateo"
+                  iconNode={<MateoFace size={s(44)} />}
+                  onPress={() => coach.start(coach.mainTourId)}
+                />
+              ) : null}
+              <Row k={k} icon="help-circle-outline" label="How it works" onPress={() => setHelpOpen(true)} />
+              {coach ? (
+                <Row
+                  k={k} icon="bulb-outline" label={tipsReset ? 'Tips will show again' : 'Show tips again'}
+                  right={tipsReset ? <Pop><Ionicons name="checkmark-circle" size={s(18)} color={COLORS.greenBright} /></Pop> : undefined}
+                  onPress={async () => { await coach.resetTips(); setTipsReset(true); }}
+                />
+              ) : null}
+              <Row k={k} icon="shield-checkmark-outline" label="Terms & Privacy Policy" last onPress={() => setLegalOpen(true)} />
+            </Card>
+          </FadeIn>
+
+          {/* review the app */}
+          <FadeIn delay={320}>
+            <PressableScale
+              onPress={() => router.push('/(student)/review' as any)}
+              scaleTo={0.97}
+              style={[styles.review, { borderWidth: s(6), paddingRight: s(14), paddingLeft: s(8), paddingVertical: s(12), gap: s(12) }]}
+              accessibilityRole="button"
+              accessibilityLabel={`Review the app. ${reviewSent ? 'Sent' : 'To do'}`}
+            >
+              {/* Mateo, head and shoulders (top of the picture), like the canvas */}
+              <View style={{ width: s(76), height: s(84), overflow: 'hidden' }}>
+                <Image
+                  source={MATEO_POINT}
+                  style={{ position: 'absolute', left: 0, top: -(s(76) * MATEO_POINT_RATIO - s(84)) * 0.06, width: s(76), height: s(76) * MATEO_POINT_RATIO }}
+                />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.reviewTitle, { fontSize: s(30), lineHeight: s(32) }]} numberOfLines={1} adjustsFontSizeToFit>Review the app</Text>
+                <Text style={[styles.reviewSub, { fontSize: s(13), lineHeight: s(18), marginTop: s(4) }]}>Rate TLEQuest and answer the questionnaire.</Text>
+              </View>
+              {reviewSent !== null ? (
+                <View style={[styles.stamp, { borderColor: reviewSent ? COLORS.greenText : COLORS.red }]}>
+                  <Text style={[styles.stampText, { fontSize: s(11), color: reviewSent ? COLORS.greenText : COLORS.red }]}>{reviewSent ? 'SENT' : 'TO DO'}</Text>
+                </View>
+              ) : null}
+            </PressableScale>
+          </FadeIn>
+
+          {/* sign out */}
+          <FadeIn delay={360}>
+            <PressableScale
+              onPress={() => setShowSignOut(true)}
+              style={[styles.btn, styles.signOut, { minHeight: Math.max(48, s(52)) }]}
+              accessibilityRole="button"
+            >
+              <Ionicons name="log-out-outline" size={s(19)} color={COLORS.chalkPink} />
+              <Text style={[styles.btnText, { fontSize: s(16), color: COLORS.chalkPink }]}>Sign out</Text>
+            </PressableScale>
+          </FadeIn>
         </View>
-        </FadeIn>
+      </Animated.ScrollView>
 
-        {/* Class shortcuts */}
-        <FadeIn delay={320} style={{ marginTop: 16 }}>
-          <ActionRow icon="people-outline" label="My class and group" onPress={() => router.push('/(student)/class-group' as any)} />
-          <ActionRow icon="add-circle-outline" label="Join another class" onPress={() => router.push('/(student)/join-class' as any)} />
-        </FadeIn>
-
-        <ThemePicker />
-
-        <HowItWorksRow role="student" />
-        <GuidedTourRow />
-        <LegalRow />
-        <ReviewAppRow role="student" />
-
-        <View style={{ marginTop: 16 }}>
-          <ActionRow
-            icon="key-outline"
-            label="Change Password"
-            onPress={() => router.push({ pathname: '/change-password', params: { from: '/(student)/(tabs)/profile' } })}
-          />
-          <ActionRow icon="log-out-outline" label="Sign Out" danger onPress={confirmSignOut} />
-        </View>
-
-        <ConfirmModal
-          visible={showSignOut}
-          title="Sign out?"
-          message="You will need to log in again."
-          onCancel={() => setShowSignOut(false)}
-          onConfirm={() => {
-            setShowSignOut(false);
-            signOutAfterReviewPrompt();
-          }}
-        />
-        {reviewPrompt}
-      </ScrollView>
-
-    </SafeAreaView>
-  );
-}
-
-// ---------------------------------------------------------------- helpers
-function InfoRow({ icon, label, value, isLast, tint }: { icon: IconName; label: string; value: string; isLast?: boolean; tint?: string }) {
-  return (
-    <View style={[styles.infoRow, isLast && { borderBottomWidth: 0 }]}>
-      <View style={[styles.infoIcon, { backgroundColor: tint ?? BROWN }]}>
-        <Ionicons name={icon} size={14} color="#FFFFFF" />
+      {/* sticky top bar */}
+      <View style={styles.topBarWrap} pointerEvents="box-none">
+        {topBar(
+          <PressableScale
+            onPress={goBack}
+            scaleTo={0.9}
+            style={[styles.backBtn, { width: Math.max(44, s(44)), height: Math.max(44, s(44)), borderRadius: Math.max(22, s(22)) }]}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+          >
+            <Ionicons name="chevron-back" size={s(22)} color={COLORS.ink} />
+          </PressableScale>,
+          'Profile',
+          <PressableScale onPress={startEditing} style={[styles.pill, { minHeight: 44, paddingHorizontal: s(16) }]} accessibilityRole="button" accessibilityLabel="Edit profile">
+            <Ionicons name="pencil" size={s(15)} color={COLORS.ink} />
+            <Text style={[styles.pillText, { fontSize: s(14) }]}>Edit</Text>
+          </PressableScale>,
+          true,
+        )}
       </View>
-      <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={styles.infoValue} numberOfLines={1}>{value}</Text>
+
+      <HowItWorks visible={helpOpen} role="student" onClose={() => setHelpOpen(false)} />
+      <LegalModal visible={legalOpen} onClose={() => setLegalOpen(false)} />
+
+      {/* While the app restarts to apply the theme, cover the screen with the NEW theme's colours */}
+      <Modal visible={!!applyingOption} animationType="fade" transparent={false} statusBarTranslucent>
+        {applyingOption ? (
+          <View style={{ flex: 1, backgroundColor: applyingOption.page }}>
+            <View style={{ height: 110, backgroundColor: applyingOption.bar }} />
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingBottom: 110 }}>
+              <BlockLoader label={null} />
+              <Text style={{ fontFamily: FONT.heavy, fontSize: 15, color: applyingOption.btn }}>Applying {applyingOption.name}…</Text>
+            </View>
+          </View>
+        ) : null}
+      </Modal>
+
+      <ConfirmModal
+        visible={showSignOut}
+        title="Sign out?"
+        message="You will need to log in again."
+        onCancel={() => setShowSignOut(false)}
+        onConfirm={() => {
+          setShowSignOut(false);
+          signOutAfterReviewPrompt();
+        }}
+      />
+      {reviewPrompt}
     </View>
   );
 }
 
-function ActionRow({ icon, label, onPress, danger }: { icon: IconName; label: string; onPress: () => void; danger?: boolean }) {
-  return (
-    <PressableScale style={[styles.actionRow, danger && styles.actionRowDanger]} onPress={onPress} scaleTo={0.97}>
-      <Ionicons name={icon} size={18} color={danger ? RED : BROWN} />
-      <Text style={[styles.actionText, danger && { color: RED }]}>{label}</Text>
-      {!danger && <Ionicons name="chevron-forward" size={16} color={MUTED} style={{ marginLeft: 'auto' }} />}
-    </PressableScale>
-  );
-}
-
-function SectionCard({ icon, title, children }: { icon: IconName; title: string; children: React.ReactNode }) {
-  return (
-    <View style={styles.sectionCard}>
-      <View style={styles.sectionCardHeader}>
-        <View style={styles.sectionCardIcon}><Ionicons name={icon} size={14} color={EDIT_ICON_COLOR} /></View>
-        <Text style={styles.sectionCardTitle}>{title}</Text>
-      </View>
-      {children}
-    </View>
-  );
-}
-
+// ---------------------------------------------------------------- edit field
 function Field({
-  label, value, onChangeText, error, keyboardType, autoCapitalize, optional,
+  label, value, onChangeText, error, keyboardType, autoCapitalize, optional, k, onFocused,
 }: {
   label: string;
   value: string;
@@ -532,166 +797,132 @@ function Field({
   keyboardType?: 'default' | 'email-address';
   autoCapitalize?: 'none' | 'words' | 'sentences';
   optional?: boolean;
+  k: number;
+  /** Told which input got focus, so the screen can scroll it above the keyboard. */
+  onFocused?: (input: TextInput | null) => void;
 }) {
+  const s = (v: number) => Math.round(v * k);
   const [focused, setFocused] = useState(false);
+  const inputRef = useRef<TextInput>(null);
   return (
-    <View style={{ marginBottom: 8 }}>
-      <Text style={styles.fieldLabel}>
+    <View style={{ marginTop: s(10), marginBottom: s(4) }}>
+      <Text style={[styles.fieldLabel, { fontSize: s(13), marginBottom: s(5) }]}>
         {label}
-        {optional ? <Text style={styles.fieldOptional}>  optional</Text> : null}
+        {optional ? <Text style={styles.fieldOptional}>{'  optional'}</Text> : null}
       </Text>
       <TextInput
-        style={[styles.fieldInput, focused && styles.fieldInputFocused, !!error && styles.fieldInputError]}
+        style={[
+          styles.fieldInput,
+          { height: Math.max(48, s(48)), fontSize: s(15), paddingHorizontal: s(12) },
+          focused && styles.fieldFocused,
+          !!error && styles.fieldError,
+        ]}
         value={value}
         onChangeText={onChangeText}
-        onFocus={() => setFocused(true)}
+        ref={inputRef}
+        onFocus={() => { setFocused(true); onFocused?.(inputRef.current); }}
         onBlur={() => setFocused(false)}
-        placeholder={label.charAt(0) + label.slice(1).toLowerCase()}
-        placeholderTextColor="#B8A671"
+        placeholder={label}
+        placeholderTextColor={COLORS.faint}
         keyboardType={keyboardType}
         autoCapitalize={autoCapitalize ?? 'words'}
+        accessibilityLabel={label}
       />
-      {error ? <Text style={styles.fieldError}>{error}</Text> : null}
+      {error ? <Text style={[styles.fieldErrorText, { fontSize: s(12) }]}>{error}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: CREAM },
-  centerFill: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, gap: 12 },
-  fixedTop: { paddingHorizontal: 20, paddingTop: 20 },
-  scrollContent: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: NAV_CLEARANCE },
+  screen: { flex: 1, backgroundColor: COLORS.woodFloor },
+  rowC: { flexDirection: 'row', alignItems: 'center' },
 
-  // hero
-  hero: {
-    backgroundColor: HERO_BG, borderRadius: 28, alignItems: 'center', overflow: 'hidden',
-    paddingTop: 30, paddingBottom: 52, paddingHorizontal: 16,
+  topBarWrap: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20 },
+  topBar: { alignItems: 'center' },
+  topBarBackdrop: { backgroundColor: 'rgba(58,36,24,0.94)', borderBottomWidth: 1, borderBottomColor: 'rgba(0,0,0,0.25)' },
+  backBtn: { backgroundColor: COLORS.paper, alignItems: 'center', justifyContent: 'center', ...shadow(0.3, 4, 2, 4) },
+  title: { flex: 1, fontFamily: FONT.display, color: COLORS.paper },
+  pill: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 999, backgroundColor: COLORS.paper,
+    ...shadow(0.3, 4, 2, 4),
   },
-  heroCircleA: { position: 'absolute', width: 190, height: 190, borderRadius: 95, right: -60, top: -70, backgroundColor: 'rgba(255,255,255,0.16)' },
-  heroCircleB: { position: 'absolute', width: 130, height: 130, borderRadius: 65, left: -40, bottom: -40, backgroundColor: 'rgba(255,255,255,0.12)' },
-  heroEdit: {
-    position: 'absolute', top: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: 'rgba(255,255,255,0.55)', borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7,
-  },
-  heroEditText: { fontSize: 12, fontWeight: '800', color: BROWN },
-  avatarRing: {
-    width: 108, height: 108, borderRadius: 54, backgroundColor: '#fff', alignItems: 'center',
-    justifyContent: 'center', borderWidth: 4, borderColor: RING, marginBottom: 12,
-  },
-  avatarImage: { width: 98, height: 98, borderRadius: 49 },
-  avatarFallback: { backgroundColor: FIELD_BG, alignItems: 'center', justifyContent: 'center' },
-  avatarEditBadge: {
-    position: 'absolute', bottom: 0, right: 0, width: 30, height: 30, borderRadius: 15, backgroundColor: EDIT_FOCUS,
-    alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: CREAM,
-  },
-  name: { fontSize: 22, fontWeight: '900', color: HERO_TEXT, textAlign: 'center' },
-  username: { fontSize: 13, color: HERO_SUB, marginTop: 2, fontWeight: '600' },
-  classPill: {
-    flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(255,255,255,0.55)',
-    borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5, marginTop: 10,
-  },
-  classPillText: { fontSize: 12, fontWeight: '700', color: BROWN },
+  pillText: { fontFamily: FONT.heavy, color: COLORS.ink, includeFontPadding: false },
 
-  // stats
-  statsRow: { flexDirection: 'row', gap: 12, marginTop: -34, marginBottom: 20, paddingHorizontal: 10 },
-  statCard: {
-    flex: 1, borderRadius: 20, padding: 14, minHeight: 98, justifyContent: 'flex-end',
-    borderWidth: 1.5, borderColor: '#FFFFFF',
-    elevation: 3, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 3 },
+  // name tag
+  nameTag: { backgroundColor: COLORS.paper, borderRadius: 6, alignItems: 'center', transform: [{ rotate: '-0.6deg' }], ...shadow(0.5, 14, 10, 10) },
+  avatarOuter: { backgroundColor: '#FFFDF7', ...shadow(0.45, 10, 6, 8) },
+  avatarInner: {
+    flex: 1, borderRadius: 999, borderColor: COLORS.red, backgroundColor: COLORS.gold, overflow: 'hidden',
+    alignItems: 'center', justifyContent: 'center',
   },
-  statIcon: {
-    position: 'absolute', top: 10, right: 10, width: 30, height: 30, borderRadius: 15,
-    backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center',
+  initials: { fontFamily: FONT.display, color: COLORS.paper },
+  camBadge: {
+    position: 'absolute', right: 2, bottom: 4, backgroundColor: COLORS.ink, borderWidth: 3, borderColor: COLORS.paper,
+    alignItems: 'center', justifyContent: 'center',
   },
-  statValue: { fontSize: 30, fontWeight: '900' },
-  statLabel: { fontSize: 12, fontWeight: '700', opacity: 0.9 },
+  name: { fontFamily: FONT.display, color: COLORS.ink, textAlign: 'center' },
+  handle: { fontFamily: FONT.chalk, color: COLORS.label, textAlign: 'center' },
+  classPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, backgroundColor: COLORS.ink, maxWidth: '100%' },
+  classPillText: { fontFamily: FONT.heavy, color: COLORS.goldLight, includeFontPadding: false, flexShrink: 1 },
 
-  // badges
-  sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 12 },
-  sectionTitle: { fontSize: 13, fontWeight: '800', color: BROWN, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 10 },
-  sectionHint: { fontSize: 11, color: MUTED },
-  emptyCard: {
-    backgroundColor: '#fff', borderRadius: 18, borderWidth: 1, borderColor: BORDER, padding: 18,
-    alignItems: 'center', gap: 8, marginBottom: 24,
-  },
-  emptyText: { fontSize: 13, color: MUTED, textAlign: 'center', lineHeight: 18 },
-  badgeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginBottom: 24 },
-  badgeItem: { width: 84, alignItems: 'center' },
-  badgeImageWrapper: {
-    width: 68, height: 68, borderRadius: 34, backgroundColor: GOLD, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderColor: BROWN,
-  },
-  badgeImage: { width: 64, height: 64, borderRadius: 32 },
-  badgeCountPill: {
-    position: 'absolute', bottom: -4, right: -6, backgroundColor: BROWN, borderRadius: 10,
-    paddingHorizontal: 6, paddingVertical: 2,
-  },
-  badgeCountText: { color: '#fff', fontSize: 10, fontWeight: '700' },
-  badgeName: { fontSize: 11, color: BROWN, textAlign: 'center', marginTop: 8, fontWeight: '600' },
+  // chalkboard stats
+  board: { flexDirection: 'row', backgroundColor: COLORS.chalkboard, borderColor: COLORS.woodFrame, borderRadius: 8, padding: 6, ...shadow(0.5, 12, 8, 9) },
+  stat: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  statLine: { borderRightWidth: 2, borderStyle: 'dashed', borderRightColor: 'rgba(201,216,201,0.35)' },
+  statValue: { fontFamily: FONT.chalk, includeFontPadding: false },
+  statLabel: { fontFamily: FONT.heavy, letterSpacing: 1.4, color: COLORS.chalkMuted, marginTop: 2 },
 
-  // account
-  infoCard: {
-    backgroundColor: '#fff', borderRadius: 20, borderWidth: 1, borderColor: BORDER,
-    paddingHorizontal: 16, paddingVertical: 4, marginBottom: 16,
+  // cards
+  card: { backgroundColor: COLORS.paper, borderRadius: 4, ...shadow(0.45, 10, 6, 7) },
+  pin: {
+    position: 'absolute', top: -8, left: 22, backgroundColor: COLORS.red, borderBottomWidth: 3, borderBottomColor: COLORS.redShadow, zIndex: 2,
   },
-  infoRow: {
-    flexDirection: 'row', alignItems: 'center', paddingVertical: 13,
-    borderBottomWidth: 1, borderBottomColor: 'rgba(58,43,26,0.08)',
+  kicker: { fontFamily: FONT.heavy, letterSpacing: 1.4, color: COLORS.redLabel, includeFontPadding: false },
+  info: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 2, borderStyle: 'dashed', borderBottomColor: COLORS.divider },
+  infoLabel: { fontFamily: FONT.bold, color: COLORS.muted },
+  infoValue: { flexShrink: 1, fontFamily: FONT.heavy, color: COLORS.ink, textAlign: 'right' },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  rowLine: { borderBottomWidth: 2, borderStyle: 'dashed', borderBottomColor: COLORS.divider },
+  rowLabel: { fontFamily: FONT.heavy, color: COLORS.ink },
+  rowSub: { fontFamily: FONT.body, color: COLORS.muted },
+  iconDot: { alignItems: 'center', justifyContent: 'center' },
+  iconDash: { borderWidth: 2, borderStyle: 'dashed', borderColor: COLORS.red },
+  body: { fontFamily: FONT.body, color: COLORS.body },
+
+  // theme
+  themeCard: { borderRadius: 8 },
+  themeOn: { backgroundColor: '#FFFDF7', borderWidth: 3, borderColor: COLORS.greenBright },
+  themeOff: { borderWidth: 2, borderStyle: 'dashed', borderColor: COLORS.dash },
+  themePreview: { borderRadius: 6, overflow: 'hidden', ...shadow(0.2, 4, 2, 2) },
+  themeBtn: { position: 'absolute', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999 },
+  themeBtnText: { fontFamily: FONT.heavy, includeFontPadding: false },
+  themeName: { fontFamily: FONT.heavy, color: COLORS.ink },
+
+  // review
+  review: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.chalkboard, borderColor: COLORS.woodFrame, borderRadius: 8,
+    overflow: 'hidden', ...shadow(0.5, 12, 8, 9),
   },
-  infoIcon: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  infoLabel: { fontSize: 13, color: MUTED, width: 80 },
-  infoValue: { flex: 1, fontSize: 13, fontWeight: '600', color: BROWN, textAlign: 'right' },
+  reviewTitle: { fontFamily: FONT.chalk, color: COLORS.goldLight, includeFontPadding: false },
+  reviewSub: { fontFamily: FONT.body, color: '#E8E0CC' },
+  stamp: { backgroundColor: '#FFFDF7', borderWidth: 2, borderRadius: 4, paddingHorizontal: 7, paddingVertical: 1, transform: [{ rotate: '-6deg' }] },
+  stampText: { fontFamily: FONT.heavy, letterSpacing: 1, includeFontPadding: false },
 
-  actionRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', borderRadius: 18,
-    borderWidth: 1, borderColor: BORDER, paddingHorizontal: 16, height: 54, marginBottom: 10,
-  },
-  actionRowDanger: { backgroundColor: '#FFFFFF', borderColor: RED, borderWidth: 2, borderRadius: 999, justifyContent: 'center' },
-  actionText: { fontSize: 15, fontWeight: '700', color: BROWN },
+  // buttons
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10 },
+  btnText: { fontFamily: FONT.heavy, includeFontPadding: false },
+  btnRed: { backgroundColor: COLORS.red, borderBottomWidth: 4, borderBottomColor: COLORS.redShadow },
+  signOut: { borderWidth: 2, borderColor: COLORS.chalkPink, backgroundColor: 'rgba(43,33,24,0.55)' },
+  link: { fontFamily: FONT.heavy, color: COLORS.goldLight },
 
-  // badge modal
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 28 },
-  modalCard: { width: '100%', maxWidth: 340, backgroundColor: CREAM, borderRadius: 24, padding: 22, alignItems: 'center' },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: BROWN, marginTop: 14, textAlign: 'center' },
-  modalDesc: { fontSize: 13, color: BROWN, textAlign: 'center', marginTop: 8, lineHeight: 19 },
-  modalMeta: { fontSize: 11, color: MUTED, marginTop: 10, textAlign: 'center' },
-  modalClose: { backgroundColor: BUTTON, borderRadius: 24, paddingHorizontal: 32, paddingVertical: 11, marginTop: 18 },
-  modalCloseText: { color: '#fff', fontWeight: '700', fontSize: 14 },
-
-  // edit mode
-  editBar: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 20, paddingVertical: 10,
-  },
-  editTitle: { fontSize: 17, fontWeight: '800', color: EDIT_TOP_TEXT },
-  cancelText: { fontSize: 14, color: EDIT_CANCEL, fontWeight: '700' },
-  saveButton: { backgroundColor: EDIT_SAVE_BG, borderRadius: 20, paddingHorizontal: 20, paddingVertical: 8, minWidth: 68, alignItems: 'center' },
-  saveButtonText: { color: EDIT_SAVE_TEXT, fontSize: 14, fontWeight: '800' },
-  editContent: { paddingHorizontal: 20, paddingBottom: NAV_CLEARANCE },
-  editAvatarBlock: { alignItems: 'center', marginTop: 6, marginBottom: 12 },
-  changePhotoText: { color: EDIT_FOCUS, fontWeight: '800', fontSize: 13 },
-
-  sectionCard: {
-    backgroundColor: '#fff', borderRadius: 20, borderWidth: 1, borderColor: BORDER, padding: 16, marginBottom: 14,
-  },
-  sectionCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-  sectionCardIcon: { width: 26, height: 26, borderRadius: 13, backgroundColor: EDIT_ICON_BG, alignItems: 'center', justifyContent: 'center' },
-  sectionCardTitle: { fontSize: 14, fontWeight: '800', color: BROWN },
-
-  fieldLabel: { fontSize: 11, fontWeight: '700', color: BROWN, letterSpacing: 0.5, marginBottom: 6, marginTop: 4 },
-  fieldOptional: { fontSize: 10, fontWeight: '600', color: '#B8A671', letterSpacing: 0 },
+  // edit fields
+  fieldLabel: { fontFamily: FONT.heavy, color: COLORS.ink },
+  fieldOptional: { fontFamily: FONT.bold, color: COLORS.faint, fontSize: 12 },
   fieldInput: {
-    backgroundColor: EDIT_FIELD_BG, borderRadius: 26, paddingHorizontal: 16, height: 46, fontSize: 15,
-    fontWeight: '600', color: BROWN, borderWidth: 2, borderColor: 'transparent',
+    fontFamily: FONT.bold, color: COLORS.ink, backgroundColor: '#FFFDF7', borderRadius: 10, borderWidth: 2, borderColor: COLORS.dash,
   },
-  fieldInputFocused: { borderColor: EDIT_FOCUS },
-  fieldInputError: { borderColor: RED },
-  fieldError: { color: RED, fontSize: 12, marginTop: 4, marginLeft: 8 },
-
-  lockedRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 6, marginTop: 2 },
-  lockedText: { flex: 1, fontSize: 12, color: MUTED, lineHeight: 17 },
-
-  errorText: { fontSize: 14, color: MUTED, textAlign: 'center' },
-  retryButton: { paddingHorizontal: 22, paddingVertical: 10, borderRadius: 20, backgroundColor: GOLD },
-  retryButtonText: { color: BROWN, fontWeight: '700' },
+  fieldFocused: { borderColor: COLORS.gold },
+  fieldError: { borderColor: COLORS.red },
+  fieldErrorText: { fontFamily: FONT.bold, color: COLORS.red, marginTop: 4 },
+  lockedText: { flex: 1, fontFamily: FONT.body, color: COLORS.chalkMuted },
 });

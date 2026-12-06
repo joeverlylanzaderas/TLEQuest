@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Modal, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { T } from '../theme/theme';
+import { T, COLORS, FONT } from '../theme/theme';
 import { ReferenceSetupKey, setupByKey } from '../constants/referenceSetups';
 
 export const FAMILIARIZE_SECONDS = 60;
@@ -171,17 +171,30 @@ export default function TableSettingReference({ visible, onClose, setups, second
   );
 }
 
-/** Small link that opens the reference (untimed). */
-export function ReferenceButton({ onPress }: { onPress: () => void }) {
+/** Chalkboard pill that opens the sample table setting (café style). `k` scales it with the screen. */
+export function ReferenceButton({ onPress, k = 1 }: { onPress: () => void; k?: number }) {
+  const z = (v: number) => Math.round(v * k);
   return (
-    <TouchableOpacity style={s.link} onPress={onPress} accessibilityRole="button" accessibilityLabel="View sample table setting">
-      <Ionicons name="restaurant-outline" size={16} color={ORANGE} />
-      <Text style={s.linkText}>View sample table setting</Text>
+    <TouchableOpacity
+      style={[s.chalkPill, { minHeight: Math.max(44, z(44)), paddingHorizontal: z(16), gap: z(8) }]}
+      onPress={onPress}
+      activeOpacity={0.85}
+      accessibilityRole="button"
+      accessibilityLabel="View sample table setting"
+    >
+      <Ionicons name="restaurant-outline" size={z(18)} color={COLORS.goldLight} />
+      <Text style={[s.chalkPillText, { fontSize: z(20), lineHeight: z(26) }]}>View sample table setting</Text>
     </TouchableOpacity>
   );
 }
 
 const s = StyleSheet.create({
+  chalkPill: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', alignSelf: 'center', borderRadius: 999,
+    backgroundColor: COLORS.chalkboard, borderWidth: 3, borderColor: COLORS.woodFrame,
+    elevation: 5, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 8, shadowOffset: { width: 0, height: 4 },
+  },
+  chalkPillText: { fontFamily: FONT.chalk, color: COLORS.chalk, includeFontPadding: false },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 },
   card: { backgroundColor: '#FFFBEB', borderRadius: 20, borderWidth: 2, borderColor: ORANGE, padding: 18, alignItems: 'center' },
   title: { fontSize: 20, fontWeight: '900', color: ORANGE },
