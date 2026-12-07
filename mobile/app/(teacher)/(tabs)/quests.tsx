@@ -1,7 +1,15 @@
 // mobile/app/(teacher)/(tabs)/quests.tsx
-import React, { useState, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
-import { T, HEADER_BG, HEADER_TEXT, activeTheme } from '../../../src/theme/theme';
+import React, { useState, useCallback, useMemo } from 'react';
+import {
+  InteractionManager,
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  StyleSheet,
+  RefreshControl,
+} from 'react-native';
+import { T, activeTheme } from '../../../src/theme/theme';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,21 +18,32 @@ import { getMyClasses } from '../../../src/api/classrooms';
 import { getAssignmentsForQuest } from '../../../src/api/assignments';
 import { Quest } from '../../../src/types/quests';
 import { ClassSummary } from '../../../src/types/classrooms';
-import AppHeader from '../../../src/components/AppHeader';
+import { getSwr, setSwr, isSwrFresh } from '../../../src/utils/swrCache';
+import TeacherHeader from '../../../src/components/TeacherHeader';
+import { TeacherBackground } from '../../../src/components/TeacherBackground';
 import { useCoachTarget, useScreenTour } from '../../../src/components/CoachTour';
 import { FadeIn, PressableScale } from '../../../src/components/Motion';
 import QuestCover from '../../../src/components/QuestCover';
 import { NAV_CLEARANCE } from '../../../src/components/FloatingTabBar';
 import BlockLoader from '../../../src/components/BlockLoader';
 
-const GOLD = T('#F5B921');
-const CREAM = T('#F5EDD8');
+const GOLD = T('#EBB852');
 const BROWN = T('#5C2C16');
-const GREEN = '#22C55E';
-const DARKTXT = T('#3A2B1A');
-const ORANGE = T('#EA580C');
+const DARK = T('#3A2B1A');
 
-const CLASS_BADGE_COLORS = ['#93C5FD', '#86EFAC', '#FDE68A', '#FCA5A5', '#C4B5FD'];
+const IS_SCHOOL = activeTheme === 'school';
+const ACCENT = IS_SCHOOL ? '#15366B' : '#9E3B33';
+const CTA_BG = IS_SCHOOL ? '#15366B' : GOLD;
+const CTA_FG = IS_SCHOOL ? '#FFFFFF' : DARK;
+const CTA_GLOW = IS_SCHOOL ? '#5B8FD9' : '#EBB852';
+
+const CLASS_BADGES = [
+  { bg: '#D6E6F8', fg: '#1F4D7A' },
+  { bg: '#CDE7D3', fg: '#1F5A35' },
+  { bg: '#FFF1C7', fg: '#6B4A00' },
+  { bg: '#FBD9DF', fg: '#9F1239' },
+  { bg: '#E4D3F2', fg: '#4B2A70' },
+];
 
 type SortKey = 'newest' | 'oldest' | 'title' | 'due';
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
@@ -39,14 +58,31 @@ interface QuestDates {
   due: string | null;
 }
 
+interface QuestsCache {
+  quests: Quest[];
+  classes: ClassSummary[];
+  questDates: Record<number, QuestDates>;
+}
+
+const CACHE_KEY = 'teacher:quests';
+
+function formatDate(iso: string | null): string {
+  if (!iso) return 'Not yet assigned';
+  return new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
 export default function TeacherQuestLibrary() {
   const router = useRouter();
   const target = useCoachTarget();
-  useScreenTour('teacher-quests'); // first-visit tip
-  const [quests, setQuests] = useState<Quest[]>([]);
-  const [classes, setClasses] = useState<ClassSummary[]>([]);
-  const [questDates, setQuestDates] = useState<Record<number, QuestDates>>({});
-  const [isLoading, setIsLoading] = useState(true);
+  useScreenTour('teacher-quests');
+
+  const initialCache = getSwr<QuestsCache>(CACHE_KEY);
+  const [quests, setQuests] = useState<Quest[]>(initialCache?.quests ?? []);
+  const [classes, setClasses] = useState<ClassSummary[]>(initialCache?.classes ?? []);
+  const [questDates, setQuestDates] = useState<Record<number, QuestDates>>(
+    initialCache?.questDates ?? {}
+  );
+  const [isLoading, setIsLoading] = useState(!initialCache);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState('');
 
@@ -57,7 +93,8 @@ export default function TeacherQuestLibrary() {
   const [sortKey, setSortKey] = useState<SortKey>('newest');
   const [sortOpen, setSortOpen] = useState(false);
 
-  async function loadAll() {
+  const loadAll = useCallback(async (force = false) => {
+    if (!force && isSwrFresh(CACHE_KEY)) return;
     setError('');
     try {
       const [allQuests, allClasses] = await Promise.all([
@@ -86,67 +123,104 @@ export default function TeacherQuestLibrary() {
           }
         })
       );
-      setQuestDates(Object.fromEntries(datesEntries));
-    } catch (e) {
-      setError('Could not load quests. Pull down to try again.');
+      const datesMap = Object.fromEntries(datesEntries);
+      setQuestDates(datesMap);
+      setSwr<QuestsCache>(CACHE_KEY, {
+        quests: allQuests,
+        classes: allClasses,
+        questDates: datesMap,
+      });
+    } catch {
+      if (!getSwr<QuestsCache>(CACHE_KEY)) {
+        setError('Could not load quests. Pull down to try again.');
+      }
     }
-  }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      setIsLoading(true);
-      loadAll().finally(() => setIsLoading(false));
-    }, [])
+      const task = InteractionManager.runAfterInteractions(() => {
+        loadAll(false).finally(() => setIsLoading(false));
+      });
+      return () => task.cancel();
+    }, [loadAll])
   );
 
   async function handleRefresh() {
     setIsRefreshing(true);
-    await loadAll();
+    await loadAll(true);
     setIsRefreshing(false);
   }
 
-  function classInfoFor(classIds: number[]): { name: string; color: string }[] {
-  return classIds.map((id) => {
-    const index = classes.findIndex((c) => c.id === id);
-    const found = classes[index];
-    return {
-      name: found ? found.class_name : 'Unknown Class',
-      color: CLASS_BADGE_COLORS[Math.max(index, 0) % CLASS_BADGE_COLORS.length],
-    };
-  });
-}
+  const classOptions = useMemo(
+    () =>
+      classes.map((c) => ({
+        id: c.id,
+        label: c.section ? `${c.class_name} (${c.section})` : c.class_name,
+      })),
+    [classes]
+  );
 
-  function formatDate(iso: string | null): string {
-    if (!iso) return 'Not yet assigned';
-    return new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  }
+  const handleHeaderSelectClass = useCallback((id: number | string) => {
+    setSelectedClassId(id === 'all' ? null : Number(id));
+  }, []);
 
+  const classInfoById = useMemo(() => {
+    const map = new Map<number, { name: string; bg: string; fg: string }>();
+    classes.forEach((c, index) => {
+      const badge = CLASS_BADGES[index % CLASS_BADGES.length];
+      map.set(c.id, { name: c.class_name, bg: badge.bg, fg: badge.fg });
+    });
+    return map;
+  }, [classes]);
 
-  // ---- Apply the class filter before rendering ----
-  const filteredQuests = selectedClassId === null
-    ? quests
-    : quests.filter((q) => q.classes.includes(selectedClassId));
+  const classInfoFor = useCallback(
+    (classIds: number[]) =>
+      classIds.map(
+        (id) =>
+          classInfoById.get(id) ?? {
+            name: 'Unknown Class',
+            bg: CLASS_BADGES[0].bg,
+            fg: CLASS_BADGES[0].fg,
+          }
+      ),
+    [classInfoById]
+  );
 
-  const createdTime = (q: Quest) => new Date(q.created_at).getTime();
-  const visibleQuests = [...filteredQuests].sort((a, b) => {
-    if (sortKey === 'oldest') return createdTime(a) - createdTime(b) || a.id - b.id;
-    if (sortKey === 'title') return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
-    if (sortKey === 'due') {
-      // quests with no due date go last
-      const da = questDates[a.id]?.due ? new Date(questDates[a.id]!.due as string).getTime() : Infinity;
-      const db = questDates[b.id]?.due ? new Date(questDates[b.id]!.due as string).getTime() : Infinity;
-      return da === db ? createdTime(b) - createdTime(a) : da - db;
-    }
-    return createdTime(b) - createdTime(a) || b.id - a.id; // newest first
-  });
+  const visibleQuests = useMemo(() => {
+    const filtered =
+      selectedClassId === null
+        ? quests
+        : quests.filter((q) => q.classes.includes(selectedClassId));
+
+    const createdTime = (q: Quest) => new Date(q.created_at).getTime();
+    return [...filtered].sort((a, b) => {
+      if (sortKey === 'oldest') return createdTime(a) - createdTime(b) || a.id - b.id;
+      if (sortKey === 'title') return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+      if (sortKey === 'due') {
+        const da = questDates[a.id]?.due ? new Date(questDates[a.id]!.due as string).getTime() : Infinity;
+        const db = questDates[b.id]?.due ? new Date(questDates[b.id]!.due as string).getTime() : Infinity;
+        return da === db ? createdTime(b) - createdTime(a) : da - db;
+      }
+      return createdTime(b) - createdTime(a) || b.id - a.id;
+    });
+  }, [quests, selectedClassId, sortKey, questDates]);
+
   const sortLabel = SORT_OPTIONS.find((o) => o.key === sortKey)!.label;
 
   return (
     <View style={styles.screen}>
-      <AppHeader role="teacher" />
+      <TeacherBackground />
+
+      <TeacherHeader
+        classes={classOptions}
+        selectedClassId={selectedClassId ?? 'all'}
+        onSelectClass={handleHeaderSelectClass}
+      />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} tintColor={BROWN} />}
       >
         <View style={styles.titleRow}>
@@ -155,14 +229,14 @@ export default function TeacherQuestLibrary() {
             <Text style={styles.pageSub}>{quests.length} in your library</Text>
           </View>
           <View {...target('quests-new')}>
-          <PressableScale
-            style={styles.createButton}
-            scaleTo={0.94}
-            onPress={() => router.push('/(teacher)/create-quest' as any)}
-          >
-            <Ionicons name="add" size={18} color={BROWN} />
-            <Text style={styles.createButtonText}>New quest</Text>
-          </PressableScale>
+            <PressableScale
+              style={styles.createButton}
+              scaleTo={0.94}
+              onPress={() => router.push('/(teacher)/create-quest' as any)}
+            >
+              <Ionicons name="add" size={18} color={CTA_FG} />
+              <Text style={styles.createButtonText}>New quest</Text>
+            </PressableScale>
           </View>
         </View>
 
@@ -201,16 +275,16 @@ export default function TeacherQuestLibrary() {
         {quests.length > 1 && (
           <View style={styles.sortWrap}>
             <TouchableOpacity style={styles.sortButton} onPress={() => setSortOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Sort quests">
-              <Ionicons name="swap-vertical" size={14} color={BROWN} />
+              <Ionicons name="swap-vertical" size={14} color={DARK} />
               <Text style={styles.sortButtonText}>Sort: {sortLabel}</Text>
-              <Ionicons name={sortOpen ? 'chevron-up' : 'chevron-down'} size={14} color={BROWN} />
+              <Ionicons name={sortOpen ? 'chevron-up' : 'chevron-down'} size={14} color={DARK} />
             </TouchableOpacity>
             {sortOpen && (
               <View style={styles.sortMenu}>
                 {SORT_OPTIONS.map((o) => (
                   <TouchableOpacity key={o.key} style={styles.sortItem} onPress={() => { setSortKey(o.key); setSortOpen(false); }}>
-                    <Text style={[styles.sortItemText, o.key === sortKey && { color: ORANGE }]}>{o.label}</Text>
-                    {o.key === sortKey ? <Ionicons name="checkmark" size={16} color={ORANGE} /> : null}
+                    <Text style={[styles.sortItemText, o.key === sortKey && { color: ACCENT }]}>{o.label}</Text>
+                    {o.key === sortKey ? <Ionicons name="checkmark" size={16} color={ACCENT} /> : null}
                   </TouchableOpacity>
                 ))}
               </View>
@@ -223,7 +297,7 @@ export default function TeacherQuestLibrary() {
         ) : visibleQuests.length === 0 ? (
           <Text style={styles.emptyText}>
             {quests.length === 0
-              ? 'No quests yet. Tap "Create New Quest" to add one.'
+              ? 'No quests yet. Tap "New quest" to add one.'
               : 'No quests for this class yet.'}
           </Text>
         ) : (
@@ -231,42 +305,47 @@ export default function TeacherQuestLibrary() {
             const classInfoList = classInfoFor(quest.classes);
             const dates = questDates[quest.id] || { assigned: null, due: null };
             return (
-              <FadeIn key={quest.id} delay={Math.min(qi, 6) * 70}>
-              <View {...(qi === 0 ? target('quests-first') : {})}>
-              <PressableScale
-                style={styles.questCard}
-                scaleTo={0.97}
-                onPress={() => router.push(`/(teacher)/quest/${quest.id}` as any)}
-              >
-                {quest.cover_image_url ? (
-                  <QuestCover url={quest.cover_image_url} style={styles.cover} />
-                ) : null}
-                <Text style={styles.questTitle}>{quest.title}</Text>
-                {quest.description ? <Text style={styles.questDescription} numberOfLines={2}>{quest.description}</Text> : null}
-
-                <View style={styles.classBadgeRow}>
-                  {classInfoList.map((info, idx) => (
-                    <View key={idx} style={[styles.classBadge, { backgroundColor: info.color }]}>
-                      <Text style={styles.classBadgeText}>{info.name}</Text>
+              <FadeIn key={quest.id} delay={Math.min(qi, 4) * 45}>
+                <View {...(qi === 0 ? target('quests-first') : {})}>
+                  <PressableScale
+                    style={styles.questCard}
+                    scaleTo={0.97}
+                    onPress={() => router.push(`/(teacher)/quest/${quest.id}` as any)}
+                  >
+                    {quest.cover_image_url ? (
+                      <QuestCover url={quest.cover_image_url} style={styles.cover} />
+                    ) : null}
+                    <View style={styles.cardTopRow}>
+                      <Text style={styles.questTitle} numberOfLines={2}>{quest.title}</Text>
+                      <Ionicons name="chevron-forward" size={18} color={T('#B8A671')} />
                     </View>
-                  ))}
-                  <View style={[styles.statusBadge, quest.is_published ? styles.statusPublished : styles.statusDraft]}>
-                    <Text style={[styles.statusBadgeText, { color: quest.is_published ? '#166534' : '#6B7280' }]}>{quest.is_published ? '● Published' : '● Draft'}</Text>
-                  </View>
-                </View>
+                    {quest.description ? <Text style={styles.questDescription} numberOfLines={2}>{quest.description}</Text> : null}
 
-                <View style={styles.datesRow}>
-                  <View style={styles.dateRow}>
-                    <Ionicons name="calendar-outline" size={13} color={T('#8A6A2A')} />
-                    <Text style={styles.dateLabel}>Assigned {formatDate(dates.assigned)}</Text>
-                  </View>
-                  <View style={styles.dateRow}>
-                    <Ionicons name="time-outline" size={13} color={T('#8A6A2A')} />
-                    <Text style={styles.dateLabel}>Due {formatDate(dates.due)}</Text>
-                  </View>
+                    <View style={styles.classBadgeRow}>
+                      {classInfoList.map((info, idx) => (
+                        <View key={idx} style={[styles.classBadge, { backgroundColor: info.bg }]}>
+                          <Text style={[styles.classBadgeText, { color: info.fg }]}>{info.name}</Text>
+                        </View>
+                      ))}
+                      <View style={[styles.statusBadge, quest.is_published ? styles.statusPublished : styles.statusDraft]}>
+                        <Text style={[styles.statusBadgeText, { color: quest.is_published ? '#166534' : '#6B7280' }]}>
+                          {quest.is_published ? '● Published' : '● Draft'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.datesRow}>
+                      <View style={styles.dateRow}>
+                        <Ionicons name="calendar-outline" size={13} color={T('#8A6A2A')} />
+                        <Text style={styles.dateLabel}>Assigned {formatDate(dates.assigned)}</Text>
+                      </View>
+                      <View style={styles.dateRow}>
+                        <Ionicons name="time-outline" size={13} color={T('#8A6A2A')} />
+                        <Text style={styles.dateLabel}>Due {formatDate(dates.due)}</Text>
+                      </View>
+                    </View>
+                  </PressableScale>
                 </View>
-              </PressableScale>
-              </View>
               </FadeIn>
             );
           })
@@ -277,43 +356,44 @@ export default function TeacherQuestLibrary() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: CREAM },
-  scrollContent: { padding: 20, paddingBottom: NAV_CLEARANCE },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
-  pageTitle: { fontSize: 22, fontWeight: '900', color: BROWN },
-  pageSub: { fontSize: 12, color: T('#8A6A2A'), marginTop: 2 },
+  screen: { flex: 1, backgroundColor: 'transparent' },
+  scrollContent: { paddingHorizontal: 18, paddingTop: 4, paddingBottom: NAV_CLEARANCE },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+  pageTitle: { fontSize: 22, fontWeight: '900', color: DARK },
+  pageSub: { fontSize: 12, color: T('#8A6A2A'), marginTop: 2, fontWeight: '600' },
   errorText: { color: '#B3261E', marginBottom: 12, fontSize: 13 },
-  emptyText: { fontSize: 13, color: T('#8A6A2A'), marginTop: 16, textAlign: 'center' },
+  emptyText: { fontSize: 13, color: T('#8A6A2A'), marginTop: 16, textAlign: 'center', fontStyle: 'italic' },
 
-  createButton: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: GOLD, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9 },
-  createButtonText: { color: BROWN, fontSize: 13, fontWeight: '800' },
+  createButton: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: CTA_BG, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9, borderWidth: 1, borderColor: 'rgba(255,255,255,0.45)', shadowColor: CTA_GLOW, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 8, elevation: 5 },
+  createButtonText: { color: CTA_FG, fontSize: 13, fontWeight: '800' },
 
-  filterScroll: { marginBottom: 16 },
+  filterScroll: { marginBottom: 14 },
   filterRow: { gap: 8, paddingRight: 8 },
-  filterPill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: '#fff', borderWidth: 1, borderColor: T('#EADEC9') },
-  filterPillActive: { backgroundColor: ORANGE, borderColor: ORANGE },
-  filterPillText: { fontSize: 12, fontWeight: '700', color: BROWN },
+  filterPill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.9)', borderWidth: 1, borderColor: T('#EADEC9') },
+  filterPillActive: { backgroundColor: ACCENT, borderColor: ACCENT },
+  filterPillText: { fontSize: 12, fontWeight: '700', color: DARK },
   filterPillTextActive: { color: '#fff' },
 
   sortWrap: { marginBottom: 14, alignItems: 'flex-start' },
-  sortButton: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff', borderWidth: 1, borderColor: T('#EADEC9'), borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
-  sortButtonText: { fontSize: 12, fontWeight: '700', color: BROWN },
+  sortButton: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.92)', borderWidth: 1, borderColor: T('#EADEC9'), borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
+  sortButtonText: { fontSize: 12, fontWeight: '700', color: DARK },
   sortMenu: { alignSelf: 'stretch', backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: T('#EADEC9'), marginTop: 6, paddingVertical: 4 },
   sortItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 10 },
-  sortItemText: { fontSize: 13, fontWeight: '700', color: BROWN },
+  sortItemText: { fontSize: 13, fontWeight: '700', color: DARK },
 
-  questCard: { backgroundColor: '#fff', borderRadius: 18, padding: 14, marginBottom: 12 },
+  questCard: { backgroundColor: '#fff', borderRadius: 18, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: 'rgba(58,43,26,0.06)' },
   cover: { width: '100%', aspectRatio: 16 / 7, borderRadius: 12, marginBottom: 12 },
-  questTitle: { fontSize: 16, fontWeight: '900', color: DARKTXT, marginBottom: 4 },
+  cardTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 4 },
+  questTitle: { flex: 1, fontSize: 16, fontWeight: '900', color: DARK },
   questDescription: { fontSize: 12, color: '#666', marginBottom: 10, lineHeight: 17 },
   classBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
   classBadge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  classBadgeText: { fontSize: 11, fontWeight: '700', color: '#1e3a5f' },
+  classBadgeText: { fontSize: 11, fontWeight: '800' },
   statusBadge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   datesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, borderTopWidth: 1, borderTopColor: 'rgba(58,43,26,0.08)', paddingTop: 10 },
   statusPublished: { backgroundColor: '#DCFCE7' },
   statusDraft: { backgroundColor: '#F3F4F6' },
-  statusBadgeText: { fontSize: 11, fontWeight: '700', color: BROWN },
+  statusBadgeText: { fontSize: 11, fontWeight: '800' },
   dateRow: { flexDirection: 'row', alignItems: 'center' },
-  dateLabel: { fontSize: 11, color: T('#8A6A2A'), marginLeft: 4 },
+  dateLabel: { fontSize: 11, color: T('#8A6A2A'), marginLeft: 4, fontWeight: '600' },
 });

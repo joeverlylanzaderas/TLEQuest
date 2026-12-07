@@ -4,7 +4,7 @@
 //
 //   <FadeIn delay={80}>…</FadeIn>            fade + slide up when it appears
 //   <PressableScale onPress={…}>…</…>        presses shrink a little, release springs back
-//   <AnimatedBar percent={60} … />           progress bar that grows to its value
+//   <AnimatedBar percent={60} … />           progress bar that grows to its value (GPU native driver)
 //   <CountUp value={120} />                  number that counts up
 //   <Pop>…</Pop>                             springy "pop" in (badges, check marks)
 //   useShake()                               wiggle for wrong input
@@ -14,7 +14,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   Animated, Easing, AccessibilityInfo, Pressable, StyleProp, ViewStyle, TextStyle,
-  View, Dimensions, StyleSheet, PressableProps,
+  View, Dimensions, StyleSheet, PressableProps, LayoutChangeEvent,
 } from 'react-native';
 
 // ---- reduce motion (read once, then kept up to date) ----
@@ -97,22 +97,56 @@ interface AnimatedBarProps {
   duration?: number;
 }
 
-/** Progress bar. `trackStyle`/`fillStyle` are the same styles you already had (height, colors, radius). */
-export function AnimatedBar({ percent, trackStyle, fillStyle, delay = 150, duration = 800 }: AnimatedBarProps) {
-  const clamped = Math.max(0, Math.min(100, percent || 0));
-  const v = useRef(new Animated.Value(reduceMotion ? clamped : 0)).current;
+/** GPU-accelerated 60fps progress bar using native scaleX + translateX (zero layout thrashing). */
+export function AnimatedBar({ percent, trackStyle, fillStyle, delay = 80, duration = 520 }: AnimatedBarProps) {
+  const targetRatio = Math.max(0, Math.min(100, percent || 0)) / 100;
+  const [trackWidth, setTrackWidth] = useState(0);
+  const v = useRef(new Animated.Value(reduceMotion ? targetRatio : 0)).current;
+
+  const handleLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width;
+    if (w > 0 && w !== trackWidth) {
+      setTrackWidth(w);
+    }
+  }, [trackWidth]);
+
   useEffect(() => {
-    if (reduceMotion) { v.setValue(clamped); return; }
+    if (reduceMotion) {
+      v.setValue(targetRatio);
+      return;
+    }
     const a = Animated.timing(v, {
-      toValue: clamped, duration, delay, easing: Easing.out(Easing.cubic), useNativeDriver: false,
+      toValue: targetRatio,
+      duration,
+      delay,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
     });
     a.start();
     return () => a.stop();
-  }, [clamped]);
-  const width = v.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] });
+  }, [targetRatio, duration, delay, v]);
+
+  const translateX =
+    trackWidth > 0
+      ? v.interpolate({
+          inputRange: [0, 1],
+          outputRange: [-trackWidth / 2, 0],
+        })
+      : 0;
+
   return (
-    <View style={trackStyle}>
-      <Animated.View style={[fillStyle, { width }]} />
+    <View style={trackStyle} onLayout={handleLayout}>
+      {trackWidth > 0 ? (
+        <Animated.View
+          style={[
+            fillStyle,
+            {
+              width: trackWidth,
+              transform: [{ translateX }, { scaleX: v }],
+            },
+          ]}
+        />
+      ) : null}
     </View>
   );
 }
@@ -126,18 +160,43 @@ interface CountUpProps {
   suffix?: string;
 }
 
-export function CountUp({ value, duration = 900, delay = 150, style, suffix = '' }: CountUpProps) {
+export function CountUp({ value, duration = 650, delay = 80, style, suffix = '' }: CountUpProps) {
   const [shown, setShown] = useState(reduceMotion ? value : 0);
   const v = useRef(new Animated.Value(reduceMotion ? value : 0)).current;
+  const lastIntRef = useRef(reduceMotion ? value : -1);
+  const lastTickRef = useRef(0);
+
   useEffect(() => {
-    if (reduceMotion) { setShown(value); return; }
-    const id = v.addListener(({ value: n }) => setShown(Math.round(n)));
-    const a = Animated.timing(v, {
-      toValue: value, duration, delay, easing: Easing.out(Easing.cubic), useNativeDriver: false,
+    if (reduceMotion) {
+      setShown(value);
+      return;
+    }
+    lastIntRef.current = -1;
+    const id = v.addListener(({ value: n }) => {
+      const rounded = Math.round(n);
+      const now = Date.now();
+      if (rounded !== lastIntRef.current && (rounded === value || now - lastTickRef.current >= 32)) {
+        lastIntRef.current = rounded;
+        lastTickRef.current = now;
+        setShown(rounded);
+      }
     });
-    a.start();
-    return () => { a.stop(); v.removeListener(id); };
-  }, [value]);
+    const a = Animated.timing(v, {
+      toValue: value,
+      duration,
+      delay,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    a.start(({ finished }) => {
+      if (finished) setShown(value);
+    });
+    return () => {
+      a.stop();
+      v.removeListener(id);
+    };
+  }, [value, duration, delay, v]);
+
   return <Animated.Text style={style}>{shown}{suffix}</Animated.Text>;
 }
 

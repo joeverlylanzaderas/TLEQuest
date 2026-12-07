@@ -1,25 +1,42 @@
-//app/(teacher)/_layout.tsx
-import { Stack } from 'expo-router';
-import WelcomeGuide from '../../src/components/WelcomeGuide';
-import { CoachProvider } from '../../src/components/CoachTour';
-import ConsentGate from '../../src/components/ConsentGate';
+// mobile/app/(teacher)/_layout.tsx
+import React, { useState } from 'react';
+import { Slot } from 'expo-router';
+import { TeacherSidebarProvider } from '../../src/components/TeacherSidebar';
+import { useAuth } from '../../src/context/AuthContext';
+import ConfirmModal from '../../src/components/ConfirmModal';
+import { useReviewBeforeSignOut } from '../../src/components/ReviewAppRow';
 
 export default function TeacherLayout() {
+  const { signOut } = useAuth();
+  const { signOutAfterReviewPrompt, reviewPrompt } = useReviewBeforeSignOut('teacher');
+  const [showSignOut, setShowSignOut] = useState(false);
+
+  const handleLogout = () => {
+    setShowSignOut(true);
+  };
+
   return (
-    <ConsentGate>
-    <CoachProvider role="teacher">
-      <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right', animationDuration: 280 }}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="create-quest" />
-        <Stack.Screen name="manage-classes" />
-        <Stack.Screen name="submissions-list" />
-        <Stack.Screen name="review" options={{ animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="notifications" options={{ animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="class/[id]" />
-      </Stack>
-      {/* Shows once, the first time this teacher gets here after logging in */}
-      <WelcomeGuide role="teacher" />
-    </CoachProvider>
-    </ConsentGate>
+    <TeacherSidebarProvider
+      logoSource={require('../../assets/images/tlequest-logo3.png')}
+      onLogout={handleLogout}
+    >
+      <Slot />
+
+      <ConfirmModal
+        visible={showSignOut}
+        title="Sign out?"
+        message="You will need to log in again."
+        onCancel={() => setShowSignOut(false)}
+        onConfirm={async () => {
+          setShowSignOut(false);
+          if (signOutAfterReviewPrompt) {
+            signOutAfterReviewPrompt();
+          } else {
+            await signOut();
+          }
+        }}
+      />
+      {reviewPrompt}
+    </TeacherSidebarProvider>
   );
 }
